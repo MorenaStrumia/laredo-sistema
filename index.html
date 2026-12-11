@@ -376,6 +376,7 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
       <span id="jornada-header-badge" style="font-size:10px;color:#555">Sin jornada</span>
       <button class="btn-header verde" onclick="abrirMovimiento()" id="btn-mov">➕ Mov.</button>
       <button class="btn-header" onclick="abrirGestion()" id="btn-gestion">⚙ Productos</button>
+      <button class="btn-header" onclick="abrirBackup()" id="btn-backup" style="display:none" title="Copia de seguridad en Excel">💾 Backup</button>
       <div id="sync-pill" class="sync-pill syncing">⏳</div>
     </div>
     <div style="display:flex;gap:5px;align-items:center">
@@ -389,6 +390,7 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
     <button class="nav-tab" onclick="cambiarModulo('contable')" id="tab-contable">📒 Contable</button>
     <button class="nav-tab" onclick="cambiarModulo('historial')" id="tab-historial">📈 Historial</button>
     <button class="nav-tab" onclick="cambiarModulo('stock')" id="tab-stock">📦 Stock</button>
+    <button class="nav-tab" onclick="cambiarModulo('costos')" id="tab-costos" style="display:none">💲 Costos</button>
     <div class="nav-right">
       <button class="btn-header naranja" onclick="abrirResumen()">📊 Resumen</button>
     </div>
@@ -438,6 +440,10 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
         </div>
         <div class="hist-cards" id="hist-cards"></div>
       </div>
+    </div>
+    <!-- COSTOS -->
+    <div class="tab-screen" id="screen-costos">
+      <div class="stock-main" id="costos-main" style="height:100%"></div>
     </div>
     <!-- STOCK -->
     <div class="tab-screen" id="screen-stock">
@@ -731,11 +737,59 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
   </div>
 </div>
 
+<!-- MODAL COPIA DE SEGURIDAD -->
+<div class="modal-overlay" id="modal-backup">
+  <div class="modal">
+    <div class="resumen-header"><span class="modal-title">💾 Copia de seguridad</span><button class="btn-cerrar" onclick="cerrarModal('modal-backup')">✕</button></div>
+    <div class="modal-sub">Descarga un Excel con todos los datos de la app: jornadas, ventas (con detalle por producto), movimientos, stock, productos y costos. Guardalo en tu carpeta de copias una vez por mes.</div>
+    <div class="form-group" style="margin-bottom:12px"><label class="form-label">Período</label><select class="form-select" id="bk-mes"></select>
+      <div style="font-size:10px;color:#555;margin-top:4px">Si elegís un mes, se filtran jornadas, ventas, movimientos y stock de ese mes. Productos, ítems de stock y costos van siempre completos.</div></div>
+    <div class="modal-btns"><button class="btn-cancelar" onclick="cerrarModal('modal-backup')">Cancelar</button><button class="btn-confirmar" id="bk-btn" onclick="descargarBackup()">⬇ Descargar Excel</button></div>
+  </div>
+</div>
+
+<!-- MODAL FICHA DE COSTO -->
+<div class="modal-overlay" id="modal-ficha-costo">
+  <div class="modal modal-wide" style="max-width:680px">
+    <div class="resumen-header"><span class="modal-title" id="fc-titulo">🏷️ Costo</span><button class="btn-cerrar" onclick="cerrarModal('modal-ficha-costo')">✕</button></div>
+    <input type="hidden" id="fc-id">
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">¿Cómo se costea?</label>
+        <select class="form-select" id="fc-tipo" onchange="fcCambiarTipo()"><option value="reventa">📦 Reventa (se compra y se vende igual)</option><option value="receta">🍔 Receta (se arma con insumos)</option></select></div>
+      <div class="form-group"><label class="form-label">Precio actual</label>
+        <div style="font-size:11px;color:#888;margin-bottom:3px">Lista: <b id="fc-lista" style="color:var(--naranja)">$0</b></div>
+        <input type="number" class="form-input" id="fc-precio" placeholder="Dejá vacío para usar el de la lista" inputmode="numeric"></div>
+    </div>
+    <div id="fc-reventa"><div class="form-group" style="margin-bottom:10px"><label class="form-label">Costo por unidad ($)</label><input type="number" class="form-input" id="fc-costo" placeholder="Lo que te cuesta cada unidad" inputmode="decimal"></div></div>
+    <div id="fc-receta" style="display:none">
+      <div class="modal-sub" style="margin-bottom:6px">Cargá cada insumo y costo variable del armado (pan, carne, queso, aderezos, papel, gas...). Ej.: carne <b>$8000</b> cada <b>1000 g</b>, usa <b>150 g</b> por unidad.</div>
+      <div style="display:grid;grid-template-columns:1.6fr 1fr .8fr .9fr .9fr auto;gap:4px;font-size:9px;color:#666;text-transform:uppercase;margin-bottom:3px"><span>Insumo</span><span>$ de compra</span><span>Cant. comprada</span><span>Unidad</span><span>Usa por unidad</span><span></span></div>
+      <div id="fc-ing"></div>
+      <button class="btn-secondary" onclick="_fichaIng.push({nombre:'',costoCompra:'',cantCompra:'',unidad:'',usa:''});fcRender()" style="font-size:11px">+ Agregar insumo</button>
+      <div style="text-align:right;font-size:13px;color:#AAA;margin-top:8px">Costo por unidad: <b id="fc-total" style="color:#EEE">$0</b></div>
+      <div style="font-size:10px;color:#555;margin-top:4px">Los costos fijos (alquiler, luz, sueldos fijos) no van acá: se cargan en "Costos fijos por jornada" y el simulador los descuenta del total.</div>
+    </div>
+    <div class="modal-btns" style="margin-top:12px">
+      <button class="btn-cancelar" onclick="cerrarModal('modal-ficha-costo')">Cancelar</button>
+      <button class="btn-danger" onclick="borrarFichaCosto()" style="flex:0.7">🗑 Borrar</button>
+      <button class="btn-confirmar" onclick="guardarFichaCosto()">✓ Guardar</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast oculto" id="toast"></div>
 <div id="ticket-print"></div>
 
 <script>
 // ============================================================
+// ============================================================
+// FECHA Y HORA DE ARGENTINA
+// Todas las fechas "de hoy" se calculan en hora argentina (antes se usaba la hora UTC,
+// que a partir de las 21:00 ya daba el día siguiente). No cambia nada de lo ya guardado.
+// ============================================================
+const TZ_AR = 'America/Argentina/Buenos_Aires';
+function hoyISO() { return new Intl.DateTimeFormat('en-CA',{timeZone:TZ_AR,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); }
+
 // FIREBASE
 // ============================================================
 const firebaseConfig = {
@@ -861,6 +915,8 @@ async function ingresar(numCaja) {
   document.getElementById('tab-historial').style.display = esCajera ? 'none' : '';
   document.getElementById('btn-mov').style.display = esCajera ? 'none' : '';
   document.getElementById('btn-gestion').style.display = esMorena ? '' : 'none';
+  document.getElementById('btn-backup').style.display = esMorena ? '' : 'none';
+  document.getElementById('tab-costos').style.display = esMorena ? '' : 'none';
 
   if (APP.qr) actualizarQRConfig();
   renderProductos();
@@ -887,13 +943,14 @@ function logout() {
 // NAVEGACIÓN
 // ============================================================
 function cambiarModulo(mod) {
-  ['ventas','contable','historial','stock'].forEach(m => {
+  ['ventas','contable','historial','stock','costos'].forEach(m => {
     document.getElementById('screen-'+m).classList.toggle('active', m===mod);
     const t = document.getElementById('tab-'+m); if(t) t.classList.toggle('active', m===mod);
   });
   if (mod === 'historial') renderHistorial();
   if (mod === 'contable') renderListaJornadas();
   if (mod === 'stock') renderStockModule();
+  if (mod === 'costos') renderCostos();
 }
 function setSyncPill(e, t) { const el = document.getElementById('sync-pill'); if(el){ el.className='sync-pill '+e; el.textContent=t; } }
 
@@ -1089,7 +1146,7 @@ async function cancelarPoint(){clearInterval(pointPollingInterval);pointPaymentI
 // ============================================================
 // CONFIRMAR VENTA
 // ============================================================
-function claveHoy() { return new Date().toLocaleDateString('es-AR').replace(/\//g,'-') + '_caja' + (cajaActual||1); }
+function claveHoy() { return new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}).replace(/\//g,'-') + '_caja' + (cajaActual||1); }
 function ventasHoy() { return JSON.parse(localStorage.getItem('laredo_ventas_'+claveHoy())||'[]'); }
 function setVentasHoy(arr) { localStorage.setItem('laredo_ventas_'+claveHoy(), JSON.stringify(arr)); }
 function nextVentaId() { const h=ventasHoy(); return h.length>0?Math.max(...h.map(v=>v.id))+1:1; }
@@ -1099,9 +1156,9 @@ async function confirmarVenta() {
   if (!jornadaActiva) jornadaActiva = await recuperarJornadaActiva();
   const venta = {
     id: nextVentaId(),
-    hora: new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false}),
-    fecha: new Date().toLocaleDateString('es-AR'),
-    fechaISO: new Date().toISOString().split('T')[0],
+    hora: new Date().toLocaleTimeString('es-AR',{timeZone:TZ_AR,hour:'2-digit',minute:'2-digit',hour12:false}),
+    fecha: new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}),
+    fechaISO: hoyISO(),
     items: carrito.map(i=>({nombre:i.nombre,qty:i.qty,precio:i.precio,subtotal:i.precio*i.qty})),
     total, metodo: metodoPago,
     jornadaId: jornadaActiva?.id || null,
@@ -1238,7 +1295,7 @@ function abrirResumen(){
 }
 function eliminarVenta(id){if(!confirm('¿Eliminar?'))return;setVentasHoy(ventasHoy().filter(v=>v.id!==id));abrirResumen();}
 function borrarTodasVentas(){if(!ventasHoy().length){alert('No hay ventas.');return;}if(!confirm('¿Borrar TODAS de esta caja?'))return;setVentasHoy([]);abrirResumen();}
-function exportarCSV(){const h=ventasHoy();if(!h.length){alert('No hay ventas.');return;}let csv='ID;Fecha;Hora;Caja;Productos;Total;Metodo\n';h.forEach(v=>{const p=v.items.map(i=>`${i.nombre} x${i.qty} @$${i.precio}`).join(' | ');csv+=`${v.id};"${v.fecha}";"${v.hora}";Caja${v.caja||1};"${p}";${v.total};"${v.metodo}"\n`;});const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`LaRedo_Caja${cajaActual}_${new Date().toLocaleDateString('es-AR').replace(/\//g,'-')}.csv`;a.click();}
+function exportarCSV(){const h=ventasHoy();if(!h.length){alert('No hay ventas.');return;}let csv='ID;Fecha;Hora;Caja;Productos;Total;Metodo\n';h.forEach(v=>{const p=v.items.map(i=>`${i.nombre} x${i.qty} @$${i.precio}`).join(' | ');csv+=`${v.id};"${v.fecha}";"${v.hora}";Caja${v.caja||1};"${p}";${v.total};"${v.metodo}"\n`;});const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`LaRedo_Caja${cajaActual}_${new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}).replace(/\//g,'-')}.csv`;a.click();}
 window.addEventListener('beforeunload',e=>{if(ventasHoy().length>0){e.preventDefault();e.returnValue='Tenés ventas.';}});
 
 // ============================================================
@@ -1311,7 +1368,7 @@ function actualizarHeaderJornada() {
 
 function abrirNuevaJornada() {
   if (jornadaActiva) { toast('Ya hay una jornada abierta: '+jornadaActiva.fechaDisplay,'naranja'); return; }
-  document.getElementById('j-fecha').value=new Date().toISOString().split('T')[0];
+  document.getElementById('j-fecha').value=hoyISO();
   document.getElementById('j-desc').value='';
   abrirModal('modal-nueva-jornada');
 }
@@ -1337,7 +1394,7 @@ async function abrirJornadaNueva() {
 var tipoMovActual='ingreso';
 function abrirMovimiento(){if(!jornadaActiva){toast('Abrí una jornada primero','naranja');return;}document.getElementById('mov-concepto').value='';document.getElementById('mov-monto').value='';setTipoMov('ingreso',document.getElementById('tmov-ingreso'));abrirModal('modal-movimiento');}
 function setTipoMov(tipo,btn){tipoMovActual=tipo;['tmov-ingreso','tmov-gasto','tmov-compra'].forEach(id=>{const b=document.getElementById(id);b.classList.remove('activo','efectivo','qr','posnet');});btn.classList.add('activo');if(tipo==='ingreso')btn.classList.add('efectivo');else if(tipo==='gasto')btn.classList.add('posnet');else btn.classList.add('qr');}
-async function guardarMovimiento(){const concepto=document.getElementById('mov-concepto').value.trim(),monto=parseFloat(document.getElementById('mov-monto').value);if(!concepto||!monto){toast('Completá concepto y monto','rojo');return;}if(!jornadaActiva){toast('Sin jornada activa','rojo');return;}const mov={id:'mov_'+Date.now(),jornadaId:jornadaActiva.id,tipo:tipoMovActual,concepto,monto,fecha:new Date().toLocaleDateString('es-AR'),hora:new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false}),timestamp:firebase.firestore.FieldValue.serverTimestamp(),usuario:usuarioActual?.nombre||'—'};try{await db.collection(COL_MOVIMIENTOS).doc(mov.id).set(mov);await recalcularTotalesJornada(jornadaActiva.id);cerrarModal('modal-movimiento');const label={ingreso:'💵 Ingreso',gasto:'💸 Gasto',compra:'🛒 Compra'};toast(`${label[tipoMovActual]}: ${concepto} $${monto.toLocaleString('es-AR')}`,'verde');llamarSheets('guardar_movimiento',{movimiento:mov,usuario:usuarioActual?.nombre});}catch(e){toast('Error guardando movimiento','rojo');}}
+async function guardarMovimiento(){const concepto=document.getElementById('mov-concepto').value.trim(),monto=parseFloat(document.getElementById('mov-monto').value);if(!concepto||!monto){toast('Completá concepto y monto','rojo');return;}if(!jornadaActiva){toast('Sin jornada activa','rojo');return;}const mov={id:'mov_'+Date.now(),jornadaId:jornadaActiva.id,tipo:tipoMovActual,concepto,monto,fecha:new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}),hora:new Date().toLocaleTimeString('es-AR',{timeZone:TZ_AR,hour:'2-digit',minute:'2-digit',hour12:false}),timestamp:firebase.firestore.FieldValue.serverTimestamp(),usuario:usuarioActual?.nombre||'—'};try{await db.collection(COL_MOVIMIENTOS).doc(mov.id).set(mov);await recalcularTotalesJornada(jornadaActiva.id);cerrarModal('modal-movimiento');const label={ingreso:'💵 Ingreso',gasto:'💸 Gasto',compra:'🛒 Compra'};toast(`${label[tipoMovActual]}: ${concepto} $${monto.toLocaleString('es-AR')}`,'verde');llamarSheets('guardar_movimiento',{movimiento:mov,usuario:usuarioActual?.nombre});}catch(e){toast('Error guardando movimiento','rojo');}}
 
 async function recalcularTotalesJornada(jornadaId){
   const snap=await db.collection(COL_MOVIMIENTOS).where('jornadaId','==',jornadaId).get();
@@ -1359,7 +1416,7 @@ async function abrirCierreCaja(){if(!jornadaActiva)jornadaActiva=await recuperar
 function addEmpleado(){const n=document.getElementById('emp-nombre').value.trim(),m=parseFloat(document.getElementById('emp-monto').value);if(!n||!m){toast('Completá nombre y monto','rojo');return;}empleadosCierre.push({nombre:n,monto:m});document.getElementById('emp-nombre').value='';document.getElementById('emp-monto').value='';renderEmpleadosCierre();renderBalancePreview();}
 function renderEmpleadosCierre(){const c=document.getElementById('empleados-list');if(!empleadosCierre.length){c.innerHTML='<div style="font-size:11px;color:#444;padding:4px 0">Sin empleados</div>';return;}c.innerHTML=empleadosCierre.map((e,i)=>`<div class="empleado-row"><div class="cont-input" style="background:#0D0D0D;color:#CCC;cursor:default">${e.nombre}</div><div class="cont-input small" style="background:#0D0D0D;color:var(--naranja);font-weight:700;cursor:default">$${e.monto.toLocaleString('es-AR')}</div><button class="btn-del-row" onclick="empleadosCierre.splice(${i},1);renderEmpleadosCierre();renderBalancePreview()">🗑</button></div>`).join('');}
 function renderBalancePreview(){if(!jornadaActiva)return;const j=jornadaActiva,ts=empleadosCierre.reduce((s,e)=>s+e.monto,0),te=j.totalFijos+j.totalMerc+ts,r=j.totalIngresos-te;document.getElementById('cierre-balance-preview').innerHTML=`<div class="balance-row ingreso"><span class="label">Ventas POS</span><span class="monto">$${(j.ventasPOS||0).toLocaleString('es-AR')}</span></div><div class="balance-row ingreso"><span class="label">Otros ingresos</span><span class="monto">$${((j.totalIngresos||0)-(j.ventasPOS||0)).toLocaleString('es-AR')}</span></div><div class="balance-row egreso"><span class="label">Gastos fijos</span><span class="monto">- $${(j.totalFijos||0).toLocaleString('es-AR')}</span></div><div class="balance-row egreso"><span class="label">Mercadería</span><span class="monto">- $${(j.totalMerc||0).toLocaleString('es-AR')}</span></div><div class="balance-row egreso"><span class="label">Staff</span><span class="monto">- $${ts.toLocaleString('es-AR')}</span></div><div class="balance-row total ${r>=0?'ingreso':'egreso'}"><span class="label">RESULTADO</span><span class="monto" style="font-size:18px">${r>=0?'+':'-'}$${Math.abs(r).toLocaleString('es-AR')}</span></div>`;}
-async function confirmarCierre(){if(!jornadaActiva)return;if(!confirm('¿Cerrar la caja?'))return;for(const emp of empleadosCierre){const mov={id:'staff_'+Date.now()+'_'+Math.random(),jornadaId:jornadaActiva.id,tipo:'staff',concepto:'Staff: '+emp.nombre,monto:emp.monto,fecha:new Date().toLocaleDateString('es-AR'),hora:new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false}),timestamp:firebase.firestore.FieldValue.serverTimestamp(),usuario:usuarioActual?.nombre||'—'};await db.collection(COL_MOVIMIENTOS).doc(mov.id).set(mov);}await recalcularTotalesJornada(jornadaActiva.id);
+async function confirmarCierre(){if(!jornadaActiva)return;if(!confirm('¿Cerrar la caja?'))return;for(const emp of empleadosCierre){const mov={id:'staff_'+Date.now()+'_'+Math.random(),jornadaId:jornadaActiva.id,tipo:'staff',concepto:'Staff: '+emp.nombre,monto:emp.monto,fecha:new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}),hora:new Date().toLocaleTimeString('es-AR',{timeZone:TZ_AR,hour:'2-digit',minute:'2-digit',hour12:false}),timestamp:firebase.firestore.FieldValue.serverTimestamp(),usuario:usuarioActual?.nombre||'—'};await db.collection(COL_MOVIMIENTOS).doc(mov.id).set(mov);}await recalcularTotalesJornada(jornadaActiva.id);
 // Auto-guardar stock final al cerrar caja (guarda todos los ítems que tengan valor ingresado; si no hay pantalla de stock abierta, guarda los que ya estaban guardados en Firestore)
 try { await guardarStockCarga(); } catch(e){ console.warn('Stock auto-save on close:', e); }
 await db.collection(COL_JORNADAS).doc(jornadaActiva.id).update({estado:'cerrada',fechaCierre:new Date().toISOString(),cerradoPor:usuarioActual?.nombre||'—'});llamarSheets('guardar_jornada',{jornada:{...jornadaActiva,estado:'cerrada'},usuario:usuarioActual?.nombre});if(unsubscribeJornada)unsubscribeJornada();if(unsubscribeMovimientos)unsubscribeMovimientos();jornadaActiva=null;localStorage.removeItem('laredo_jornada_activa');actualizarHeaderJornada();cerrarModal('modal-cierre');renderListaJornadas();renderHistorial();toast('✅ Caja cerrada correctamente','verde');}
@@ -1459,7 +1516,7 @@ async function exportarHistorialCSV(){
 var STOCK = {
   items: [],
   proveedorFiltro: 'TODOS',
-  fechaActual: new Date().toISOString().split('T')[0], // YYYY-MM-DD
+  fechaActual: hoyISO(), // YYYY-MM-DD
   modoVista: 'carga', // 'carga' | 'historial'
 };
 
@@ -1584,201 +1641,237 @@ async function renderStockContenido() {
 }
 
 // ---- MODO CARGA: módulo único de stock por fecha ----
+// Columnas: Anterior + Pedido = Inicial → Final → Consumo (Inicial − Final).
+// Lo que escribís queda en un borrador por fecha (no se pierde al cambiar de proveedor)
+// y "Guardar" graba TODOS los ítems con cambios, de cualquier columna y de todos los proveedores.
+const SC_CAMPOS = { ant: 'stockAnterior', pq: 'pedidoQty', pp: 'pedidoPrecio', ini: 'stockInicial', fin: 'qty' };
+STOCK.borrador = {};   // { fechaISO: { itemId: { ant, pq, pp, ini, fin } } }  (texto tal cual se escribió)
+STOCK.guardados = {};  // { fechaISO: { itemId: {campos guardados} } }
+
+function scNum(v) { if (v === '' || v === null || v === undefined) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; }
+function scFmt(n) { return n === null || n === undefined ? '' : (Math.round(n * 100) / 100).toLocaleString('es-AR'); }
+function scPesos(n) { return '$' + Math.round(n || 0).toLocaleString('es-AR'); }
+
+// Valor actual de un campo: lo escrito (borrador) o lo guardado
+function scValor(fecha, itemId, k) {
+  const b = (STOCK.borrador[fecha] || {})[itemId];
+  if (b && k in b) return b[k];
+  const g = (STOCK.guardados[fecha] || {})[itemId] || {};
+  const v = g[SC_CAMPOS[k]];
+  return v === undefined || v === null ? '' : String(v);
+}
+function scFila(fecha, itemId) {
+  const r = {}; Object.keys(SC_CAMPOS).forEach(k => r[k] = scValor(fecha, itemId, k)); return r;
+}
+function scCambiosPendientes(fecha) {
+  const b = STOCK.borrador[fecha || STOCK.fechaActual] || {};
+  return Object.keys(b).filter(id => Object.keys(b[id]).length).length;
+}
+
+async function scCargarGuardados(fecha) {
+  const snap = await db.collection(COL_STOCK_MOVS).where('tipo', '==', 'final').where('fechaISO', '==', fecha).get().catch(() => ({ docs: [] }));
+  const g = {};
+  snap.docs.forEach(d => { const dat = d.data(); g[dat.itemId] = dat; });
+  STOCK.guardados[fecha] = g;
+  return g;
+}
+
 async function renderStockCarga(container) {
   const items = itemsFiltrados();
-  if (!items.length) {
-    container.innerHTML = '<div style="color:#444;text-align:center;padding:24px;font-size:12px">Sin ítems para este proveedor</div>';
-    return;
-  }
-
-  const fechaHoy = new Date().toISOString().split('T')[0];
-  if (!STOCK.fechaActual) STOCK.fechaActual = fechaHoy;
+  // La primera vez, si hay una jornada abierta, se usa su fecha (así el final de una noche no cae en el día siguiente)
+  if (!STOCK._fechaElegida) { STOCK.fechaActual = (jornadaActiva && jornadaActiva.fecha) || hoyISO(); }
   const fechaSel = STOCK.fechaActual;
+  await scCargarGuardados(fechaSel);
 
-  // Cargar datos guardados para esta fecha
-  const snapFecha = await db.collection(COL_STOCK_MOVS)
-    .where('tipo','==','final')
-    .where('fechaISO','==',fechaSel)
-    .get()
-    .catch(()=>({docs:[]}));
-  const guardados = {};
-  snapFecha.docs.forEach(d => {
-    const dat = d.data();
-    guardados[dat.itemId] = { qty: dat.qty, stockInicial: dat.stockInicial, pedidoQty: dat.pedidoQty, pedidoPrecio: dat.pedidoPrecio };
-  });
-
-  const provGroups = agruparPorProveedor(items);
-
+  const pend = scCambiosPendientes(fechaSel);
   let html = `
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
       <label style="color:#888;font-size:12px;font-weight:600">📅 Fecha:</label>
       <input type="date" id="stock-fecha-input" value="${fechaSel}"
         style="background:#111;border:1px solid #333;color:#EEE;padding:5px 10px;border-radius:6px;font-size:13px"
         onchange="stockCambiarFecha(this.value)">
       <div style="flex:1"></div>
       <button class="btn-stock-guardar" onclick="guardarStockCarga()" style="background:#1a472a">💾 Guardar</button>
-      <button class="btn-stock-guardar" onclick="limpiarStockCarga()" style="background:#2a1a1a;color:#E74C3C">🧹 Limpiar</button>
       <button class="btn-stock-guardar" onclick="traerStockAnterior()" style="background:#1a2a3a;color:#7EC8E3">⬆️ Traer stock anterior</button>
+      <button class="btn-stock-guardar" onclick="limpiarStockCarga()" style="background:#2a1a1a;color:#E74C3C">↩️ Descartar cambios</button>
     </div>
-  `;
+    <div class="stock-status-bar">
+      <span><span class="stock-status-dot ${pend ? 'warn' : 'ok'}"></span><span id="sc-pendientes">${pend ? pend + ' ítem(s) con cambios sin guardar' : 'Todo guardado'}</span></span>
+      <span style="color:#444">·</span>
+      <span>Inicial = Anterior + Pedido · Consumo = Inicial − Final</span>
+      <span style="flex:1"></span>
+      <span>Pedidos del día: <b id="sc-total-dia" style="color:var(--amarillo)">$0</b></span>
+    </div>`;
 
-  for (const [prov, provItems] of Object.entries(provGroups)) {
+  if (!items.length) {
+    container.innerHTML = html + '<div style="color:#444;text-align:center;padding:24px;font-size:12px">Sin ítems para este proveedor</div>';
+    return;
+  }
+
+  for (const [prov, provItems] of Object.entries(agruparPorProveedor(items))) {
     const color = PROVEEDORES_COLORES[prov] || '#888';
     html += `
       <div style="margin-bottom:16px">
         <div class="stock-section-title">
           <span style="color:${color}">● ${prov}</span>
-          <span style="font-size:10px;color:#444">${provItems.length} ítems</span>
+          <span style="font-size:10px;color:#666">Pedido: <b id="sc-total-${prov}" style="color:var(--amarillo)">$0</b> · ${provItems.length} ítems</span>
         </div>
-        <table class="stock-table">
+        <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+        <table class="stock-table" style="min-width:620px">
           <thead><tr>
             <th>Producto</th>
-            <th class="stock-num" style="color:var(--celeste)">Inicial</th>
-            <th class="stock-num" style="color:var(--naranja)">Pedido (qty)</th>
+            <th class="stock-num" style="color:#7EC8E3">Anterior</th>
+            <th class="stock-num" style="color:var(--naranja)">Pedido (cant.)</th>
             <th class="stock-num" style="color:var(--amarillo)">Pedido ($/u)</th>
+            <th class="stock-num" style="color:var(--celeste)">Inicial</th>
             <th class="stock-num" style="color:var(--verde)">Final</th>
+            <th class="stock-num">Consumo</th>
           </tr></thead>
-          <tbody>
-    `;
+          <tbody>`;
     provItems.forEach(item => {
-      const g = guardados[item.id] || {};
+      const f = scFila(fechaSel, item.id);
+      const inp = (k, color, extra = '') => `<td class="stock-input-cell"><input class="stock-cell-input" type="text" inputmode="decimal"
+          id="sc-${k}-${item.id}" value="${f[k]}" placeholder="${k === 'pp' ? '$0' : '0'}"
+          oninput="stockEditar('${item.id}','${k}',this.value)" style="border-color:${color}55;color:${color};${extra}"></td>`;
       html += `<tr>
-        <td>
-          <div style="font-weight:600;color:#EEE">${item.nombre}</div>
-          <div style="font-size:10px;color:#555">${item.unidad}</div>
-        </td>
-        <td class="stock-input-cell">
-          <input class="stock-cell-input" type="number" id="sc-inicial-${item.id}"
-            value="${g.stockInicial!==undefined?g.stockInicial:''}" placeholder="0"
-            min="0" step="0.5" inputmode="decimal"
-            style="border-color:#2E86C155;color:var(--celeste)">
-        </td>
-        <td class="stock-input-cell">
-          <input class="stock-cell-input" type="number" id="sc-pedidoqty-${item.id}"
-            value="${g.pedidoQty!==undefined?g.pedidoQty:''}" placeholder="0"
-            min="0" step="0.5" inputmode="decimal"
-            style="border-color:#E67E2255">
-        </td>
-        <td class="stock-input-cell">
-          <input class="stock-cell-input" type="number" id="sc-pedidoprecio-${item.id}"
-            value="${g.pedidoPrecio!==undefined?g.pedidoPrecio:''}" placeholder="$0"
-            min="0" inputmode="numeric"
-            style="border-color:#F1C40F44;color:var(--amarillo)">
-        </td>
-        <td class="stock-input-cell">
-          <input class="stock-cell-input" type="number" id="sc-final-${item.id}"
-            value="${g.qty!==undefined?g.qty:''}" placeholder="0"
-            min="0" step="0.5" inputmode="decimal"
-            style="border-color:#27AE6055;color:var(--verde);font-weight:700">
-        </td>
+        <td><div style="font-weight:600;color:#EEE">${item.nombre}</div><div style="font-size:10px;color:#555">${item.unidad || ''}</div></td>
+        ${inp('ant', '#7EC8E3')}
+        ${inp('pq', '#E67E22')}
+        <td class="stock-input-cell"><input class="stock-cell-input" type="text" inputmode="decimal" id="sc-pp-${item.id}" value="${f.pp}" placeholder="$0"
+          oninput="stockEditar('${item.id}','pp',this.value)" style="border-color:#F1C40F44;color:var(--amarillo)">
+          <div class="stock-cost" id="sc-sub-${item.id}" style="text-align:right"></div></td>
+        ${inp('ini', '#2E86C1', 'font-weight:700')}
+        ${inp('fin', '#27AE60', 'font-weight:700')}
+        <td class="stock-num" id="sc-cons-${item.id}"></td>
       </tr>`;
     });
-    html += `</tbody></table></div>`;
+    html += `</tbody></table></div></div>`;
   }
-
   container.innerHTML = html;
+  items.forEach(i => scActualizarFila(i.id));
+  scActualizarTotales();
+}
+
+// Se llama en cada tecla: guarda en el borrador y recalcula Inicial, Consumo y totales de esa fila
+function stockEditar(itemId, k, valor) {
+  const fecha = STOCK.fechaActual;
+  const b = (STOCK.borrador[fecha] = STOCK.borrador[fecha] || {});
+  const fila = (b[itemId] = b[itemId] || {});
+  fila[k] = valor.trim();
+  if (k === 'ant' || k === 'pq') {
+    const ant = scNum(scValor(fecha, itemId, 'ant')), pq = scNum(scValor(fecha, itemId, 'pq'));
+    if (ant !== null) { // sin "Anterior" no se pisa un Inicial cargado a mano (registros viejos)
+      fila.ini = String(Math.round(((ant || 0) + (pq || 0)) * 100) / 100);
+      const el = document.getElementById('sc-ini-' + itemId); if (el) el.value = fila.ini;
+    }
+  }
+  scActualizarFila(itemId);
+  scActualizarTotales();
+}
+
+function scActualizarFila(itemId) {
+  const f = scFila(STOCK.fechaActual, itemId);
+  const ini = scNum(f.ini), fin = scNum(f.fin), pq = scNum(f.pq), pp = scNum(f.pp);
+  const cons = document.getElementById('sc-cons-' + itemId);
+  if (cons) {
+    if (ini !== null && fin !== null) {
+      const c = ini - fin;
+      cons.innerHTML = `<span style="color:${c < 0 ? 'var(--rojo)' : '#EEE'};font-weight:700">${scFmt(c)}</span>`;
+      cons.title = c < 0 ? 'El final es mayor que el inicial: revisá si falta cargar un pedido' : '';
+    } else cons.innerHTML = '<span style="color:#333">—</span>';
+  }
+  const sub = document.getElementById('sc-sub-' + itemId);
+  if (sub) sub.textContent = pq !== null && pp !== null ? '= ' + scPesos(pq * pp) : '';
+}
+
+function scActualizarTotales() {
+  const fecha = STOCK.fechaActual, porProv = {};
+  let dia = 0;
+  STOCK.items.filter(i => i.activo).forEach(i => {
+    const pq = scNum(scValor(fecha, i.id, 'pq')), pp = scNum(scValor(fecha, i.id, 'pp'));
+    if (pq !== null && pp !== null) { porProv[i.proveedor] = (porProv[i.proveedor] || 0) + pq * pp; dia += pq * pp; }
+  });
+  Object.keys(PROVEEDORES_COLORES).forEach(p => { const el = document.getElementById('sc-total-' + p); if (el) el.textContent = scPesos(porProv[p] || 0); });
+  const el = document.getElementById('sc-total-dia'); if (el) el.textContent = scPesos(dia);
+  const pend = scCambiosPendientes(fecha), ep = document.getElementById('sc-pendientes');
+  if (ep) { ep.textContent = pend ? pend + ' ítem(s) con cambios sin guardar' : 'Todo guardado'; const dot = ep.previousElementSibling; if (dot) dot.className = 'stock-status-dot ' + (pend ? 'warn' : 'ok'); }
 }
 
 function stockCambiarFecha(fecha) {
   STOCK.fechaActual = fecha;
+  STOCK._fechaElegida = true;
   renderStockContenido();
 }
 
+// Guarda todos los ítems con cambios (de cualquier columna y de todos los proveedores) para la fecha elegida
 async function guardarStockCarga() {
   const fechaSel = STOCK.fechaActual;
-  const items = itemsFiltrados();
+  const b = STOCK.borrador[fechaSel] || {};
+  const ids = Object.keys(b).filter(id => Object.keys(b[id]).length);
+  if (!ids.length) { toast('No hay cambios para guardar', 'naranja'); return; }
+  if (!STOCK.guardados[fechaSel]) await scCargarGuardados(fechaSel);
   const batch = db.batch();
-  let count = 0;
-
-  items.forEach(item => {
-    const elInicial = document.getElementById('sc-inicial-'+item.id);
-    const elPedidoQty = document.getElementById('sc-pedidoqty-'+item.id);
-    const elPedidoPrecio = document.getElementById('sc-pedidoprecio-'+item.id);
-    const elFinal = document.getElementById('sc-final-'+item.id);
-    if (!elFinal) return;
-
-    const stockInicial = elInicial?.value !== '' ? parseFloat(elInicial.value)||0 : null;
-    const pedidoQty = elPedidoQty?.value !== '' ? parseFloat(elPedidoQty.value)||0 : null;
-    const pedidoPrecio = elPedidoPrecio?.value !== '' ? parseFloat(elPedidoPrecio.value)||0 : null;
-    const qty = elFinal?.value !== '' ? parseFloat(elFinal.value)||0 : null;
-
-    // Guardar si hay al menos un campo cargado
-    if (stockInicial === null && pedidoQty === null && pedidoPrecio === null && qty === null) return;
-
-    const docId = 'final_' + fechaSel + '_' + item.id;
-    const ref = db.collection(COL_STOCK_MOVS).doc(docId);
+  ids.forEach(itemId => {
+    const item = STOCK.items.find(i => i.id === itemId) || {};
+    const docId = 'final_' + fechaSel + '_' + itemId;
     const data = {
-      id: docId, tipo: 'final',
-      fechaISO: fechaSel,
-      itemId: item.id,
-      proveedor: item.proveedor,
+      id: docId, tipo: 'final', fechaISO: fechaSel, itemId,
+      proveedor: item.proveedor || '—',
       timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-      usuario: usuarioActual?.nombre||'—'
+      usuario: usuarioActual?.nombre || '—'
     };
-    if (stockInicial !== null) data.stockInicial = stockInicial;
-    if (pedidoQty !== null) data.pedidoQty = pedidoQty;
-    if (pedidoPrecio !== null) data.pedidoPrecio = pedidoPrecio;
-    if (qty !== null) data.qty = qty;
-
-    batch.set(ref, data, {merge:true});
-    count++;
+    Object.entries(b[itemId]).forEach(([k, v]) => {
+      const n = scNum(v);
+      // Si borraste un valor que estaba guardado, se borra; si no, se guarda el número
+      data[SC_CAMPOS[k]] = n === null ? firebase.firestore.FieldValue.delete() : n;
+    });
+    batch.set(db.collection(COL_STOCK_MOVS).doc(docId), data, { merge: true });
   });
-
   try {
     await batch.commit();
-    toast(`✅ Stock guardado (${count} ítems) para ${fechaSel}`, 'verde');
-  } catch(e) {
-    toast('Error guardando: '+e.message, 'rojo');
+    delete STOCK.borrador[fechaSel];
+    toast(`✅ Stock guardado (${ids.length} ítems) para ${fechaSel}`, 'verde');
+    if (document.getElementById('stock-contenido-inner')) await renderStockContenido();
+  } catch (e) {
+    toast('Error guardando: ' + e.message, 'rojo');
   }
 }
 
+// Descarta lo escrito y no guardado en esta fecha (lo guardado no se toca)
 function limpiarStockCarga() {
-  const items = itemsFiltrados();
-  items.forEach(item => {
-    ['sc-inicial-','sc-pedidoqty-','sc-pedidoprecio-','sc-final-'].forEach(pfx => {
-      const el = document.getElementById(pfx+item.id);
-      if (el) el.value = '';
-    });
-  });
-  toast('Celdas limpiadas', 'naranja');
+  const n = scCambiosPendientes();
+  if (!n) { toast('No hay cambios sin guardar', 'naranja'); return; }
+  if (!confirm(`¿Descartar los cambios sin guardar de ${n} ítem(s)? Lo ya guardado no se toca.`)) return;
+  delete STOCK.borrador[STOCK.fechaActual];
+  renderStockContenido();
+  toast('Cambios descartados', 'naranja');
 }
 
+// Pone en "Anterior" el último Final guardado de cada producto antes de la fecha elegida
 async function traerStockAnterior() {
   const fechaSel = STOCK.fechaActual;
-  // Buscar todos los movimientos tipo 'final' sin filtro de fecha para hallar el más reciente antes de fechaSel
-  const snap = await db.collection(COL_STOCK_MOVS)
-    .where('tipo','==','final')
-    .get()
-    .catch(()=>({docs:[]}));
-
-  // Agrupar por fecha y encontrar la fecha más reciente antes de fechaSel
-  const fechas = new Set();
-  snap.docs.forEach(d => {
-    const f = d.data().fechaISO;
-    if (f && f < fechaSel) fechas.add(f);
-  });
-
-  if (!fechas.size) { toast('Sin stock anterior para traer', 'naranja'); return; }
-
-  const fechaAnterior = [...fechas].sort().reverse()[0];
-  const stockAnterior = {};
+  const snap = await db.collection(COL_STOCK_MOVS).where('tipo', '==', 'final').get().catch(() => ({ docs: [] }));
+  const ultimo = {}; // itemId → {fecha, qty}
   snap.docs.forEach(d => {
     const dat = d.data();
-    if (dat.fechaISO === fechaAnterior) {
-      stockAnterior[dat.itemId] = dat.qty;
-    }
+    if (!dat.fechaISO || dat.fechaISO >= fechaSel || dat.qty === undefined || dat.qty === null) return;
+    if (!ultimo[dat.itemId] || dat.fechaISO > ultimo[dat.itemId].fecha) ultimo[dat.itemId] = { fecha: dat.fechaISO, qty: dat.qty };
   });
-
-  // Rellenar columna "Inicial" con el final de la fecha anterior
-  let count = 0;
-  STOCK.items.filter(i=>i.activo).forEach(item => {
-    if (stockAnterior[item.id] !== undefined) {
-      const el = document.getElementById('sc-inicial-'+item.id);
-      if (el) { el.value = stockAnterior[item.id]; count++; }
-    }
+  let count = 0; const fechas = new Set();
+  STOCK.items.filter(i => i.activo).forEach(item => {
+    const u = ultimo[item.id]; if (!u) return;
+    stockEditar(item.id, 'ant', String(u.qty));
+    const el = document.getElementById('sc-ant-' + item.id); if (el) el.value = u.qty;
+    fechas.add(u.fecha); count++;
   });
-  toast(`✅ Stock final de ${fechaAnterior} cargado como inicial (${count} ítems)`, 'verde');
+  if (!count) { toast('Sin stock anterior para traer', 'naranja'); return; }
+  const fs = [...fechas].sort();
+  toast(`✅ Anterior cargado en ${count} ítems (final del ${fs[fs.length - 1]}${fs.length > 1 ? ' y fechas previas' : ''}). Tocá Guardar.`, 'verde');
 }
+
+window.addEventListener('beforeunload', e => {
+  if (Object.keys(STOCK.borrador).some(f => scCambiosPendientes(f))) { e.preventDefault(); e.returnValue = ''; }
+});
 
 // ---- HELPERS ----
 function itemsFiltrados() {
@@ -1824,7 +1917,7 @@ async function renderStockHistorial(container) {
     const existing = byFecha[f][dat.itemId];
     const ts = dat.timestamp?.seconds || 0;
     if (!existing || ts > (existing._ts||0)) {
-      byFecha[f][dat.itemId] = { qty: dat.qty, stockInicial: dat.stockInicial, docId: d.id, _ts: ts };
+      byFecha[f][dat.itemId] = { qty: dat.qty, stockInicial: dat.stockInicial, stockAnterior: dat.stockAnterior, pedidoQty: dat.pedidoQty, pedidoPrecio: dat.pedidoPrecio, docId: d.id, _ts: ts };
     }
   });
 
@@ -1902,6 +1995,7 @@ async function renderStockHistorial(container) {
             title="Clic para editar">
             <div style="color:#EEE;font-weight:700">${qty}</div>
             <div style="font-size:9px;color:${diffColor}">${diff>0?'+':''}${diff.toFixed(1)}</div>
+            ${rec.pedidoQty?`<div style="font-size:9px;color:var(--naranja)" title="Pedido del día${rec.pedidoPrecio?' a $'+rec.pedidoPrecio+'/u':''}">ped +${rec.pedidoQty}${rec.pedidoPrecio?' · $'+Math.round(rec.pedidoQty*rec.pedidoPrecio).toLocaleString('es-AR'):''}</div>`:''}
           </td>`;
         }
       });
@@ -2108,7 +2202,7 @@ function abrirModal(id){document.getElementById(id).classList.add('visible');}
 function cerrarModal(id){document.getElementById(id).classList.remove('visible');}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal-overlay.visible').forEach(m=>m.classList.remove('visible'));});
 document.querySelectorAll('.modal-overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)o.classList.remove('visible');}));
-function actualizarReloj(){const el=document.getElementById('reloj');if(el)el.textContent=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});}
+function actualizarReloj(){const el=document.getElementById('reloj');if(el)el.textContent=new Date().toLocaleTimeString('es-AR',{timeZone:TZ_AR,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});}
 setInterval(actualizarReloj,1000);
 var toastTimer=null;
 function toast(msg,tipo='verde'){const el=document.getElementById('toast');el.textContent=msg;el.className='toast '+tipo;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.className='toast oculto',3500);}
@@ -2155,6 +2249,276 @@ db.collection(COL_STOCK_ITEMS).onSnapshot(snap => {
     }
   }
 }, e => console.log('Stock items offline'));
+
+// ============================================================
+// COPIA DE SEGURIDAD — todos los datos de la app a un Excel
+// Una hoja por colección. Se puede bajar todo o solo un mes (los catálogos van siempre completos).
+// ============================================================
+const COL_COSTEO = 'laredo_costeo';
+function cargarScript(src) {
+  return new Promise((ok, mal) => { if (document.querySelector(`script[src="${src}"]`) && window.XLSX) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar ' + src)); document.head.appendChild(s); });
+}
+function bkValor(v) {
+  if (v === null || v === undefined) return '';
+  if (v && typeof v.toDate === 'function') return v.toDate().toLocaleString('es-AR', { timeZone: TZ_AR });
+  if (typeof v === 'object') return JSON.stringify(v);
+  return v;
+}
+function bkFilas(docs) { return docs.map(d => { const r = { _id: d.id }; Object.entries(d.data()).forEach(([k, v]) => r[k] = bkValor(v)); return r; }); }
+function abrirBackup() {
+  const sel = document.getElementById('bk-mes');
+  const meses = []; const [y, m] = hoyISO().split('-').map(Number);
+  for (let i = 0; i < 18; i++) { const d = new Date(y, m - 1 - i, 1); meses.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+  sel.innerHTML = '<option value="">Todo (copia completa)</option>' + meses.map(x => `<option value="${x}">${new Date(x + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}</option>`).join('');
+  abrirModal('modal-backup');
+}
+async function descargarBackup() {
+  const mes = document.getElementById('bk-mes').value; // '' = todo, 'YYYY-MM'
+  const btn = document.getElementById('bk-btn'); btn.disabled = true; btn.textContent = '⏳ Armando el Excel...';
+  try {
+    await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const [jor, ven, mov, prod, sItems, sMovs, cost] = await Promise.all([COL_JORNADAS, COL_VENTAS, COL_MOVIMIENTOS, COL_PRODUCTOS, COL_STOCK_ITEMS, COL_STOCK_MOVS, COL_COSTEO].map(c => db.collection(c).get()));
+    const enMes = iso => !mes || (iso || '').startsWith(mes);
+    const ddmmAiso = t => { const p = String(t || '').split('/'); return p.length === 3 ? `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}` : ''; };
+    const jornadas = jor.docs.filter(d => enMes(d.data().fecha));
+    const idsJor = new Set(jornadas.map(d => d.id));
+    const ventas = ven.docs.filter(d => { const v = d.data(); return !mes || idsJor.has(v.jornadaId) || enMes(v.fechaISO); });
+    const movs = mov.docs.filter(d => { const v = d.data(); return !mes || idsJor.has(v.jornadaId) || enMes(ddmmAiso(v.fecha)); });
+    const stock = sMovs.docs.filter(d => enMes(d.data().fechaISO));
+    const detalle = [];
+    ventas.forEach(d => { const v = d.data(); (v.items || []).forEach(i => detalle.push({ venta: d.id, fecha: v.fecha || '', hora: v.hora || '', caja: v.caja || '', jornadaId: v.jornadaId || '', producto: i.nombre, cantidad: i.qty, precio: i.precio, subtotal: i.subtotal, metodo: v.metodo || '' })); });
+    const wb = XLSX.utils.book_new();
+    const hojas = [
+      ['Resumen', [{ dato: 'Copia de seguridad La Redo', valor: '' }, { dato: 'Generada', valor: new Date().toLocaleString('es-AR', { timeZone: TZ_AR }) }, { dato: 'Por', valor: usuarioActual?.nombre || '—' }, { dato: 'Período', valor: mes || 'Todo' }, { dato: 'Jornadas', valor: jornadas.length }, { dato: 'Ventas', valor: ventas.length }, { dato: 'Movimientos', valor: movs.length }, { dato: 'Registros de stock', valor: stock.length }]],
+      ['Jornadas', bkFilas(jornadas)], ['Ventas', bkFilas(ventas)], ['Ventas_detalle', detalle], ['Movimientos', bkFilas(movs)],
+      ['Stock_registros', bkFilas(stock)], ['Stock_items', bkFilas(sItems.docs)], ['Productos', bkFilas(prod.docs)], ['Costeo', bkFilas(cost.docs)],
+    ];
+    hojas.forEach(([n, filas]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.length ? filas : [{ sin_datos: '' }]), n));
+    XLSX.writeFile(wb, `LaRedo-backup-${mes || 'completo'}-${hoyISO()}.xlsx`);
+    toast('✅ Copia de seguridad descargada', 'verde'); cerrarModal('modal-backup');
+  } catch (e) { toast('Error armando la copia: ' + e.message, 'rojo'); }
+  btn.disabled = false; btn.textContent = '⬇ Descargar Excel';
+}
+
+// ============================================================
+// COSTOS — costo unitario, precio, contribución, costos fijos y simulador
+// Datos reales de costeo en laredo_costeo (no toca productos, ventas ni jornadas).
+// El simulador guarda sus cambios solo en este dispositivo y nunca modifica nada real.
+// ============================================================
+var COSTOS = { fichas: {}, fijos: [], vista: 'productos', ventasProm: null, cargado: false };
+function cEsc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+function cNum(v) { const n = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(n) ? 0 : n; }
+function cPesos(n) { return (n < 0 ? '-$' : '$') + Math.round(Math.abs(n || 0)).toLocaleString('es-AR'); }
+function cPct(n) { return isFinite(n) ? (Math.round(n * 10) / 10).toLocaleString('es-AR') + '%' : '—'; }
+
+async function cargarCostos() {
+  const snap = await db.collection(COL_COSTEO).get().catch(e => { toast('No pude leer costos: ' + e.message, 'rojo'); return { docs: [] }; });
+  COSTOS.fichas = {}; COSTOS.fijos = [];
+  snap.docs.forEach(d => { const x = d.data(); if (d.id === 'config') COSTOS.fijos = x.fijos || []; else if (x.productoId) COSTOS.fichas[x.productoId] = x; });
+  COSTOS.cargado = true;
+}
+// Costo variable por unidad de una ficha
+function costoFicha(f) {
+  if (!f) return null;
+  if (f.tipo === 'receta') return (f.ingredientes || []).reduce((s, i) => s + costoLinea(i), 0);
+  return f.costo === undefined || f.costo === null || f.costo === '' ? null : cNum(f.costo);
+}
+function costoLinea(i) { const pres = cNum(i.cantCompra) || 1; return cNum(i.costoCompra) / pres * cNum(i.usa); }
+function precioActual(p) { const f = COSTOS.fichas[p.id]; return f && f.precioManual ? cNum(f.precioManual) : cNum(p.precio); }
+
+async function renderCostos() {
+  const main = document.getElementById('costos-main');
+  if (!COSTOS.cargado) { main.innerHTML = '<div style="color:#555;text-align:center;padding:24px">Cargando costos…</div>'; await cargarCostos(); }
+  const tab = (k, t) => `<button class="stock-mode-tab ${COSTOS.vista === k ? 'active' : ''}" onclick="COSTOS.vista='${k}';renderCostos()">${t}</button>`;
+  main.innerHTML = `<div class="stock-mode-tabs">${tab('productos', '🏷️ Costo y contribución')}${tab('fijos', '🏠 Costos fijos por jornada')}${tab('simulador', '🧪 Simulador')}</div><div id="costos-inner"></div>`;
+  const inner = document.getElementById('costos-inner');
+  if (COSTOS.vista === 'productos') renderCostosProductos(inner);
+  else if (COSTOS.vista === 'fijos') renderCostosFijos(inner);
+  else await renderSimulador(inner);
+}
+
+// ---- Costo y contribución por producto ----
+function renderCostosProductos(el) {
+  const prods = APP.productos.filter(p => p.activo !== false);
+  const cats = [...new Set(prods.map(p => p.categoria))];
+  let conCosto = 0;
+  let html = `<div class="stock-status-bar"><span>Contribución = Precio − Costo variable por unidad. Tocá un producto para cargar su costo (reventa) o su receta.</span></div>`;
+  cats.forEach(cat => {
+    html += `<div class="stock-section-title" style="margin-top:6px"><span style="color:var(--naranja)">● ${cEsc(cat)}</span></div>
+      <div style="overflow-x:auto"><table class="stock-table" style="min-width:560px"><thead><tr><th>Producto</th><th>Tipo</th><th class="stock-num">Costo/u</th><th class="stock-num">Precio</th><th class="stock-num">Contribución</th><th class="stock-num">Margen</th></tr></thead><tbody>`;
+    prods.filter(p => p.categoria === cat).forEach(p => {
+      const f = COSTOS.fichas[p.id], c = costoFicha(f), pr = precioActual(p);
+      if (c !== null) conCosto++;
+      const contrib = c !== null ? pr - c : null, mg = c !== null && pr ? contrib / pr * 100 : null;
+      html += `<tr style="cursor:pointer" onclick="abrirFichaCosto('${cEsc(p.id)}')">
+        <td style="color:#EEE;font-weight:600">${cEsc(p.nombre)}</td>
+        <td>${f ? `<span class="stock-prov-badge">${f.tipo === 'receta' ? '🍔 Receta' : '📦 Reventa'}</span>` : '<span style="color:#444;font-size:11px">sin cargar</span>'}</td>
+        <td class="stock-num">${c !== null ? cPesos(c) : '—'}</td>
+        <td class="stock-num" style="color:var(--naranja)">${cPesos(pr)}${f && f.precioManual ? ' <span title="Precio cargado a mano en la ficha" style="font-size:9px;color:#888">✎</span>' : ''}</td>
+        <td class="stock-num" style="color:${contrib === null ? '#444' : contrib < 0 ? 'var(--rojo)' : 'var(--verde)'}">${contrib !== null ? cPesos(contrib) : '—'}</td>
+        <td class="stock-num" style="color:${mg === null ? '#444' : mg < 30 ? 'var(--amarillo)' : '#CCC'}">${mg !== null ? cPct(mg) : '—'}</td></tr>`;
+    });
+    html += `</tbody></table></div>`;
+  });
+  el.innerHTML = `<div style="font-size:11px;color:#666;margin-bottom:8px">${conCosto} de ${prods.length} productos con costo cargado</div>` + html;
+}
+
+var _fichaIng = [];
+function abrirFichaCosto(prodId) {
+  const p = APP.productos.find(x => String(x.id) === String(prodId)); if (!p) return;
+  const f = COSTOS.fichas[p.id] || { tipo: 'reventa' };
+  _fichaIng = JSON.parse(JSON.stringify(f.ingredientes || []));
+  document.getElementById('fc-id').value = p.id;
+  document.getElementById('fc-titulo').textContent = '🏷️ ' + p.nombre;
+  document.getElementById('fc-tipo').value = f.tipo || 'reventa';
+  document.getElementById('fc-costo').value = f.costo ?? '';
+  document.getElementById('fc-lista').textContent = cPesos(cNum(p.precio));
+  document.getElementById('fc-precio').value = f.precioManual ?? '';
+  fcCambiarTipo(); abrirModal('modal-ficha-costo');
+}
+function fcCambiarTipo() {
+  const t = document.getElementById('fc-tipo').value;
+  document.getElementById('fc-reventa').style.display = t === 'reventa' ? '' : 'none';
+  document.getElementById('fc-receta').style.display = t === 'receta' ? '' : 'none';
+  fcRender();
+}
+function fcRender() {
+  const el = document.getElementById('fc-ing');
+  el.innerHTML = _fichaIng.map((i, k) => `<div style="display:grid;grid-template-columns:1.6fr 1fr .8fr .9fr .9fr auto;gap:4px;margin-bottom:4px;align-items:center">
+    <input class="form-input" placeholder="Insumo (ej. carne)" value="${cEsc(i.nombre)}" oninput="_fichaIng[${k}].nombre=this.value">
+    <input class="form-input" placeholder="$ compra" inputmode="decimal" value="${cEsc(i.costoCompra)}" oninput="_fichaIng[${k}].costoCompra=this.value;fcTotal()">
+    <input class="form-input" placeholder="cant." inputmode="decimal" value="${cEsc(i.cantCompra)}" oninput="_fichaIng[${k}].cantCompra=this.value;fcTotal()">
+    <input class="form-input" placeholder="unidad" value="${cEsc(i.unidad)}" oninput="_fichaIng[${k}].unidad=this.value">
+    <input class="form-input" placeholder="usa x u." inputmode="decimal" value="${cEsc(i.usa)}" oninput="_fichaIng[${k}].usa=this.value;fcTotal()">
+    <button class="btn-del-row" onclick="_fichaIng.splice(${k},1);fcRender()">🗑</button></div>
+    <div style="font-size:10px;color:#666;margin:-2px 0 6px 2px" id="fc-l-${k}"></div>`).join('') || '<div style="color:#555;font-size:11px;margin-bottom:6px">Sin insumos todavía.</div>';
+  fcTotal();
+}
+function fcTotal() {
+  let t = 0;
+  _fichaIng.forEach((i, k) => { const c = costoLinea(i); t += c; const el = document.getElementById('fc-l-' + k); if (el) el.textContent = `${cPesos(cNum(i.costoCompra))} cada ${cNum(i.cantCompra) || 1} ${i.unidad || ''} → usa ${cNum(i.usa)} ${i.unidad || ''} = ${cPesos(c)}`; });
+  document.getElementById('fc-total').textContent = cPesos(t);
+}
+async function guardarFichaCosto() {
+  const id = document.getElementById('fc-id').value, p = APP.productos.find(x => String(x.id) === String(id));
+  const tipo = document.getElementById('fc-tipo').value;
+  const ficha = { productoId: p.id, nombre: p.nombre, tipo, precioManual: document.getElementById('fc-precio').value.trim(), actualizado: new Date().toISOString(), usuario: usuarioActual?.nombre || '—' };
+  if (tipo === 'reventa') { ficha.costo = document.getElementById('fc-costo').value.trim(); if (ficha.costo === '') { toast('Cargá el costo por unidad', 'rojo'); return; } ficha.ingredientes = []; }
+  else { ficha.ingredientes = _fichaIng.filter(i => (i.nombre || '').trim() || cNum(i.costoCompra)); ficha.costo = ''; if (!ficha.ingredientes.length) { toast('Agregá al menos un insumo', 'rojo'); return; } }
+  try { await db.collection(COL_COSTEO).doc('prod_' + p.id).set(ficha); COSTOS.fichas[p.id] = ficha; cerrarModal('modal-ficha-costo'); toast('✅ Costo guardado: ' + p.nombre, 'verde'); renderCostos(); }
+  catch (e) { toast('Error guardando: ' + e.message, 'rojo'); }
+}
+async function borrarFichaCosto() {
+  const id = document.getElementById('fc-id').value; if (!COSTOS.fichas[id]) { cerrarModal('modal-ficha-costo'); return; }
+  if (!confirm('¿Borrar el costeo de este producto? El producto y sus ventas no se tocan.')) return;
+  await db.collection(COL_COSTEO).doc('prod_' + id).delete(); delete COSTOS.fichas[id]; cerrarModal('modal-ficha-costo'); renderCostos();
+}
+
+// ---- Costos fijos por jornada (referencia para costeo, aparte de los gastos de cada jornada) ----
+function renderCostosFijos(el) {
+  const total = COSTOS.fijos.reduce((s, f) => s + cNum(f.monto), 0);
+  el.innerHTML = `<div class="stock-status-bar"><span>Lo que cuesta abrir una jornada aunque no vendas nada (alquiler prorrateado, luz, seguridad, sueldos fijos...). Es una referencia para el simulador: no cambia los gastos cargados en cada jornada.</span></div>
+    <div id="cf-lista">${COSTOS.fijos.map((f, k) => `<div style="display:grid;grid-template-columns:2fr 1fr auto;gap:6px;margin-bottom:6px">
+      <input class="form-input" placeholder="Concepto (ej. alquiler)" value="${cEsc(f.concepto)}" oninput="COSTOS.fijos[${k}].concepto=this.value">
+      <input class="form-input" placeholder="$ por jornada" inputmode="decimal" value="${cEsc(f.monto)}" oninput="COSTOS.fijos[${k}].monto=this.value;cfTotal()">
+      <button class="btn-del-row" onclick="COSTOS.fijos.splice(${k},1);renderCostos()">🗑</button></div>`).join('') || '<div style="color:#555;font-size:12px;margin-bottom:8px">Todavía no cargaste costos fijos.</div>'}</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+      <button class="btn-secondary" onclick="COSTOS.fijos.push({concepto:'',monto:''});renderCostos()">+ Agregar costo fijo</button>
+      <div style="flex:1"></div><span style="color:#888;font-size:12px">Total por jornada: <b id="cf-total" style="color:var(--rojo)">${cPesos(total)}</b></span>
+      <button class="btn-stock-guardar" onclick="guardarCostosFijos()">💾 Guardar</button></div>`;
+}
+function cfTotal() { const el = document.getElementById('cf-total'); if (el) el.textContent = cPesos(COSTOS.fijos.reduce((s, f) => s + cNum(f.monto), 0)); }
+async function guardarCostosFijos() {
+  COSTOS.fijos = COSTOS.fijos.filter(f => (f.concepto || '').trim() || cNum(f.monto));
+  try { await db.collection(COL_COSTEO).doc('config').set({ fijos: COSTOS.fijos, actualizado: new Date().toISOString() }, { merge: true }); toast('✅ Costos fijos guardados', 'verde'); renderCostos(); }
+  catch (e) { toast('Error guardando: ' + e.message, 'rojo'); }
+}
+
+// ---- Simulador (no modifica nada real) ----
+const SIM_KEY = 'laredo_simulador_v1';
+function simEstado() { try { return JSON.parse(localStorage.getItem(SIM_KEY) || '{}'); } catch (e) { return {}; } }
+function simGuardar(s) { try { localStorage.setItem(SIM_KEY, JSON.stringify(s)); } catch (e) { } }
+// Unidades vendidas promedio por jornada (últimas 8 jornadas cerradas)
+async function ventasPromedio() {
+  if (COSTOS.ventasProm) return COSTOS.ventasProm;
+  const r = { porNombre: {}, jornadas: 0 };
+  try {
+    const js = await db.collection(COL_JORNADAS).orderBy('fechaCreacion', 'desc').limit(20).get();
+    const ids = js.docs.filter(d => d.data().estado === 'cerrada').slice(0, 8).map(d => d.id);
+    if (ids.length) {
+      const vs = await db.collection(COL_VENTAS).where('jornadaId', 'in', ids).get();
+      vs.docs.forEach(d => (d.data().items || []).forEach(i => { r.porNombre[i.nombre] = (r.porNombre[i.nombre] || 0) + cNum(i.qty); }));
+      r.jornadas = ids.length;
+      Object.keys(r.porNombre).forEach(k => r.porNombre[k] = Math.round(r.porNombre[k] / ids.length * 10) / 10);
+    }
+  } catch (e) { console.warn('ventas promedio', e); }
+  return (COSTOS.ventasProm = r);
+}
+async function renderSimulador(el) {
+  el.innerHTML = '<div style="color:#555;text-align:center;padding:24px">Calculando ventas promedio…</div>';
+  const vp = await ventasPromedio();
+  const s = simEstado(); s.filas = s.filas || {};
+  const prods = APP.productos.filter(p => p.activo !== false && costoFicha(COSTOS.fichas[p.id]) !== null);
+  const fijosReal = COSTOS.fijos.reduce((a, f) => a + cNum(f.monto), 0);
+  if (!prods.length) { el.innerHTML = '<div class="stock-status-bar">Primero cargá el costo de algunos productos en "Costo y contribución".</div>'; return; }
+  let html = `<div class="stock-status-bar" style="border-color:#5a4a1a"><span>🧪 <b style="color:var(--amarillo)">Espacio de simulación:</b> lo que cambies acá queda solo en este dispositivo y no modifica precios, costos ni jornadas reales. Unidades por defecto: promedio de las últimas jornadas cerradas (${vp.jornadas || 0}).</span>
+      <span style="flex:1"></span><button class="btn-secondary" onclick="simReset()" style="font-size:11px">↺ Volver a valores reales</button></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap;font-size:12px;color:#888">
+      Costos fijos por jornada (simulado): <input class="stock-cell-input" style="width:110px" inputmode="decimal" id="sim-fijos" value="${s.fijos ?? fijosReal}" oninput="simCambio()"> <span style="font-size:10px;color:#555">real: ${cPesos(fijosReal)}</span></div>
+    <div style="overflow-x:auto"><table class="stock-table" style="min-width:860px"><thead><tr>
+      <th>Producto</th><th class="stock-num">Costo/u</th><th class="stock-num">Precio actual</th><th class="stock-num" style="color:var(--amarillo)">Precio sim.</th><th class="stock-num" style="color:var(--amarillo)">Desc. %</th><th class="stock-num" style="color:var(--amarillo)">Unid./jornada</th>
+      <th class="stock-num">Contrib./u</th><th class="stock-num">Margen</th><th class="stock-num">Contrib. total</th><th>Sugerencia</th></tr></thead><tbody id="sim-body">`;
+  prods.forEach(p => {
+    const f = s.filas[p.id] || {};
+    html += `<tr data-id="${cEsc(p.id)}"><td style="color:#EEE;font-weight:600">${cEsc(p.nombre)}</td>
+      <td class="stock-input-cell"><input class="stock-cell-input" inputmode="decimal" data-k="costo" value="${f.costo ?? Math.round(costoFicha(COSTOS.fichas[p.id]))}" oninput="simCambio()"></td>
+      <td class="stock-num" style="color:#888">${cPesos(precioActual(p))}</td>
+      <td class="stock-input-cell"><input class="stock-cell-input" inputmode="decimal" data-k="precio" value="${f.precio ?? precioActual(p)}" oninput="simCambio()"></td>
+      <td class="stock-input-cell"><input class="stock-cell-input" style="width:48px" inputmode="decimal" data-k="desc" value="${f.desc ?? 0}" oninput="simCambio()"></td>
+      <td class="stock-input-cell"><input class="stock-cell-input" inputmode="decimal" data-k="unid" value="${f.unid ?? (vp.porNombre[p.nombre] || 0)}" oninput="simCambio()"></td>
+      <td class="stock-num" data-o="cu"></td><td class="stock-num" data-o="mg"></td><td class="stock-num" data-o="ct"></td><td data-o="sug" style="font-size:10px"></td></tr>`;
+  });
+  html += `</tbody></table></div><div id="sim-resumen" style="margin-top:12px"></div>`;
+  el.innerHTML = html;
+  simCambio(true);
+}
+function simCambio(soloCalcular) {
+  const s = simEstado(); s.filas = s.filas || {};
+  const filas = [...document.querySelectorAll('#sim-body tr')].map(tr => {
+    const v = k => cNum(tr.querySelector(`[data-k="${k}"]`).value);
+    const r = { tr, id: tr.dataset.id, costo: v('costo'), precio: v('precio'), desc: v('desc'), unid: v('unid') };
+    r.pEf = r.precio * (1 - r.desc / 100); r.cu = r.pEf - r.costo; r.mg = r.pEf ? r.cu / r.pEf * 100 : 0; r.ct = r.cu * r.unid;
+    if (!soloCalcular) s.filas[r.id] = { costo: r.costo, precio: r.precio, desc: r.desc, unid: r.unid };
+    return r;
+  });
+  const fijos = cNum(document.getElementById('sim-fijos').value);
+  if (!soloCalcular) { s.fijos = fijos; simGuardar(s); }
+  const totC = filas.reduce((a, r) => a + r.ct, 0), ventas = filas.reduce((a, r) => a + r.pEf * r.unid, 0);
+  const mgProm = filas.length ? filas.reduce((a, r) => a + r.mg, 0) / filas.length : 0, unidProm = filas.length ? filas.reduce((a, r) => a + r.unid, 0) / filas.length : 0;
+  const top = [...filas].sort((a, b) => b.ct - a.ct).slice(0, 3).map(r => r.id);
+  filas.forEach(r => {
+    const o = k => r.tr.querySelector(`[data-o="${k}"]`);
+    o('cu').innerHTML = `<span style="color:${r.cu < 0 ? 'var(--rojo)' : 'var(--verde)'}">${cPesos(r.cu)}</span>`;
+    o('mg').innerHTML = `<span style="color:${r.mg < 30 ? 'var(--amarillo)' : '#CCC'}">${cPct(r.mg)}</span>`;
+    o('ct').innerHTML = `<b>${cPesos(r.ct)}</b><div style="font-size:9px;color:#555">${totC > 0 ? cPct(r.ct / totC * 100) + ' del total' : ''}</div>`;
+    const sug = [];
+    if (r.cu < 0) sug.push('<span style="color:var(--rojo)">⛔ Pierde plata por unidad</span>');
+    else if (r.mg < 30) sug.push('<span style="color:var(--amarillo)">⚠️ Margen bajo: revisar precio o costo</span>');
+    if (top.includes(r.id) && r.ct > 0) sug.push('<span style="color:var(--verde)">⭐ Sostiene el negocio</span>');
+    if (r.mg >= mgProm && r.unid < unidProm && r.cu > 0) sug.push('<span style="color:#7EC8E3">🎯 Buen margen y poca venta: candidato a promo</span>');
+    o('sug').innerHTML = sug.join('<br>') || '<span style="color:#444">—</span>';
+  });
+  const res = totC - fijos, cobertura = fijos > 0 ? totC / fijos * 100 : null, mgPond = ventas ? totC / ventas : 0;
+  document.getElementById('sim-resumen').innerHTML = `<div class="hist-metricas" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+    <div class="hist-metrica"><div class="hist-metrica-val" style="color:var(--naranja)">${cPesos(ventas)}</div><div class="hist-metrica-label">Ventas por jornada</div></div>
+    <div class="hist-metrica"><div class="hist-metrica-val" style="color:var(--verde)">${cPesos(totC)}</div><div class="hist-metrica-label">Contribución total</div></div>
+    <div class="hist-metrica"><div class="hist-metrica-val" style="color:var(--rojo)">-${cPesos(fijos)}</div><div class="hist-metrica-label">Costos fijos</div></div>
+    <div class="hist-metrica"><div class="hist-metrica-val" style="color:${res >= 0 ? 'var(--verde)' : 'var(--rojo)'}">${cPesos(res)}</div><div class="hist-metrica-label">Resultado por jornada</div></div>
+    <div class="hist-metrica"><div class="hist-metrica-val" style="color:var(--amarillo)">${mgPond > 0 && fijos > 0 ? cPesos(fijos / mgPond) : '—'}</div><div class="hist-metrica-label">Ventas para no perder (equilibrio)</div></div>
+    <div class="hist-metrica"><div class="hist-metrica-val">${cobertura !== null ? cPct(cobertura) : '—'}</div><div class="hist-metrica-label">Cobertura de fijos</div></div></div>
+    <div style="font-size:10px;color:#555;margin-top:6px">Solo cuenta los productos con costo cargado. Rentabilidad sobre ventas: ${ventas ? cPct(res / ventas * 100) : '—'}.</div>`;
+}
+function simReset() { if (!confirm('¿Volver el simulador a los valores reales? Se borran los cambios simulados.')) return; localStorage.removeItem(SIM_KEY); renderCostos(); }
 </script>
 </body>
 </html>
