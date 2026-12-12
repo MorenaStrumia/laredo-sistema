@@ -973,7 +973,7 @@ function cambiarModulo(mod) {
     const t = document.getElementById('tab-'+m); if(t) t.classList.toggle('active', m===mod);
   });
   if (mod === 'historial') renderHistorial();
-  if (mod === 'contable') renderListaJornadas();
+  if (mod === 'contable') { renderListaJornadas(); if (jornadaActiva) verJornada(jornadaActiva.id); } // por defecto se ve la jornada abierta
   if (mod === 'stock') renderStockModule();
   if (mod === 'costos') renderCostos();
 }
@@ -2664,6 +2664,37 @@ async function refrescarJornadaVista(id){
   if(jornadaActiva?.id===id){const d=await db.collection(COL_JORNADAS).doc(id).get();if(d.exists){jornadaActiva={id,...d.data(),_movimientos:jornadaActiva._movimientos};actualizarHeaderJornada();renderJornadaDetalle(jornadaActiva);}}
   else await verJornada(id);
   renderListaJornadas();
+}
+
+// ============================================================
+// CONSUMO POR EQUIPO — ventas de la jornada que estás viendo, agrupadas por equipo
+// Se ve dentro del detalle de cada jornada en Contable (por defecto, la jornada abierta).
+// ============================================================
+var CONSUMO_CACHE={}, CONSUMO_ABIERTO={};
+const _renderJornadaDetalleBase=renderJornadaDetalle;
+renderJornadaDetalle=function(j){ _renderJornadaDetalleBase(j); renderConsumoEquipos(j); };
+async function renderConsumoEquipos(j){
+  const main=document.getElementById('cont-main'); if(!main||!j)return;
+  let box=document.getElementById('eq-consumo');
+  if(!box){ const bal=main.querySelector('.balance-box'); const html='<div class="cont-section" id="eq-consumo"></div>'; if(bal)bal.insertAdjacentHTML('beforebegin',html); else main.insertAdjacentHTML('beforeend',html); box=document.getElementById('eq-consumo'); }
+  box.dataset.jornada=j.id;
+  box.innerHTML=CONSUMO_CACHE[j.id]||'<div class="cont-section-header"><div class="cont-section-title">⚽ Consumo por equipo</div></div><div style="font-size:11px;color:#444;padding:6px">Cargando…</div>';
+  let ventas=[];
+  try{ const s=await db.collection(COL_VENTAS).where('jornadaId','==',j.id).get(); ventas=s.docs.map(d=>d.data()); }catch(e){ console.warn('consumo por equipo',e); }
+  const g={};
+  ventas.forEach(v=>{ const k=v.equipo||''; const e=(g[k]=g[k]||{equipo:k,compras:0,total:0,prods:{}}); e.compras++; e.total+=v.total||0; (v.items||[]).forEach(i=>{ const p=(e.prods[i.nombre]=e.prods[i.nombre]||{qty:0,sub:0}); p.qty+=i.qty||0; p.sub+=i.subtotal||(i.precio*i.qty)||0; }); });
+  const filas=Object.values(g).sort((a,b)=>(a.equipo?0:1)-(b.equipo?0:1)||b.total-a.total);
+  const total=filas.reduce((s,e)=>s+e.total,0), conEq=filas.filter(e=>e.equipo);
+  const pes=n=>'$'+Math.round(n).toLocaleString('es-AR');
+  const html=`<div class="cont-section-header"><div class="cont-section-title">⚽ Consumo por equipo <span class="sub" style="font-weight:400">· ${conEq.length} equipo(s)</span></div><div class="cont-section-total" style="color:var(--naranja)">${pes(conEq.reduce((s,e)=>s+e.total,0))}</div></div>
+    ${!filas.length?'<div style="font-size:11px;color:#333;padding:6px">Sin ventas en esta jornada</div>':`<table class="cont-table"><thead><tr><th>Equipo</th><th class="num">Compras</th><th class="num">%</th><th class="num">Total</th></tr></thead><tbody>
+    ${filas.map(e=>{ const id=j.id+'|'+e.equipo, abierto=CONSUMO_ABIERTO[id];
+      return `<tr style="cursor:pointer" onclick="CONSUMO_ABIERTO['${cEsc(id).replace(/'/g,'&#39;')}']=!CONSUMO_ABIERTO['${cEsc(id).replace(/'/g,'&#39;')}'];renderConsumoEquipos(JORNADA_VISTA)">
+        <td>${abierto?'▾':'▸'} ${e.equipo?cEsc(e.equipo):'<span class="sub">Sin equipo</span>'}</td><td class="num sub">${e.compras}</td><td class="num sub">${total?Math.round(e.total/total*100):0}%</td><td class="num" style="color:var(--naranja);font-weight:700">${pes(e.total)}</td></tr>
+        ${abierto?Object.entries(e.prods).sort((a,b)=>b[1].sub-a[1].sub).map(([n,p])=>`<tr><td class="sub" style="padding-left:22px">${p.qty} × ${cEsc(n)}</td><td></td><td></td><td class="num sub">${pes(p.sub)}</td></tr>`).join(''):''}`; }).join('')}
+    </tbody></table><div style="font-size:10px;color:#444;padding:4px 6px">Tocá un equipo para ver qué consumió. Las ventas anteriores al campo "Equipo" aparecen como "Sin equipo".</div>`}`;
+  CONSUMO_CACHE[j.id]=html;
+  if(box.isConnected&&box.dataset.jornada===j.id) box.innerHTML=html;
 }
 </script>
 </body>
