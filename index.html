@@ -579,16 +579,18 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
 <!-- MODAL MOVIMIENTO -->
 <div class="modal-overlay" id="modal-movimiento">
   <div class="modal">
-    <div class="resumen-header"><span class="modal-title">➕ Movimiento</span><button class="btn-cerrar" onclick="cerrarModal('modal-movimiento')">✕</button></div>
-    <div class="modal-sub">Se asocia a la jornada activa.</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px">
+    <div class="resumen-header"><span class="modal-title" id="mov-titulo">➕ Movimiento</span><button class="btn-cerrar" onclick="cerrarModal('modal-movimiento')">✕</button></div>
+    <div class="modal-sub" id="mov-sub">Se asocia a la jornada activa.</div>
+    <div id="mov-tipos" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px">
       <button class="btn-pago activo efectivo" id="tmov-ingreso" onclick="setTipoMov('ingreso',this)" style="border-radius:8px;padding:9px;font-size:11px">💵 Ingreso</button>
       <button class="btn-pago" id="tmov-gasto" onclick="setTipoMov('gasto',this)" style="border-radius:8px;padding:9px;font-size:11px">💸 Gasto</button>
       <button class="btn-pago" id="tmov-compra" onclick="setTipoMov('compra',this)" style="border-radius:8px;padding:9px;font-size:11px">🛒 Compra</button>
+      <button class="btn-pago" id="tmov-staff" onclick="setTipoMov('staff',this)" style="border-radius:8px;padding:9px;font-size:11px;display:none">👥 Staff</button>
     </div>
     <div class="form-group" style="margin-bottom:10px"><label class="form-label">Concepto</label><input type="text" class="form-input" id="mov-concepto" placeholder="Ej: Sponsors, DJ, Makro..."></div>
     <div class="form-group" style="margin-bottom:14px"><label class="form-label">Monto</label><input type="number" class="form-input" id="mov-monto" placeholder="0" inputmode="numeric"></div>
-    <div class="modal-btns"><button class="btn-cancelar" onclick="cerrarModal('modal-movimiento')">Cancelar</button><button class="btn-confirmar" onclick="guardarMovimiento()">✓ Guardar</button></div>
+    <div id="mov-historial" style="font-size:10px;color:#555;margin:-6px 0 10px"></div>
+    <div class="modal-btns"><button class="btn-cancelar" onclick="cerrarModal('modal-movimiento')">Cancelar</button><button class="btn-danger" id="mov-btn-borrar" onclick="eliminarMovimiento()" style="display:none;flex:0.7">🗑 Eliminar</button><button class="btn-confirmar" onclick="guardarMovimiento()">✓ Guardar</button></div>
   </div>
 </div>
 
@@ -1367,7 +1369,7 @@ function escucharJornadaActiva(id) {
   if (unsubscribeJornada) unsubscribeJornada();
   unsubscribeJornada = db.collection(COL_JORNADAS).doc(id).onSnapshot(doc => {
     if (doc.exists) {
-      jornadaActiva = {id:doc.id,...doc.data()};
+      jornadaActiva = {id:doc.id,...doc.data(),_movimientos:jornadaActiva?._movimientos};
       actualizarHeaderJornada();
       if (document.getElementById('screen-contable').classList.contains('active')) renderJornadaDetalle(jornadaActiva);
     }
@@ -1417,9 +1419,9 @@ async function abrirJornadaNueva() {
 
 // MOVIMIENTOS
 var tipoMovActual='ingreso';
-function abrirMovimiento(){if(!jornadaActiva){toast('Abrí una jornada primero','naranja');return;}document.getElementById('mov-concepto').value='';document.getElementById('mov-monto').value='';setTipoMov('ingreso',document.getElementById('tmov-ingreso'));abrirModal('modal-movimiento');}
-function setTipoMov(tipo,btn){tipoMovActual=tipo;['tmov-ingreso','tmov-gasto','tmov-compra'].forEach(id=>{const b=document.getElementById(id);b.classList.remove('activo','efectivo','qr','posnet');});btn.classList.add('activo');if(tipo==='ingreso')btn.classList.add('efectivo');else if(tipo==='gasto')btn.classList.add('posnet');else btn.classList.add('qr');}
-async function guardarMovimiento(){const concepto=document.getElementById('mov-concepto').value.trim(),monto=parseFloat(document.getElementById('mov-monto').value);if(!concepto||!monto){toast('Completá concepto y monto','rojo');return;}if(!jornadaActiva){toast('Sin jornada activa','rojo');return;}const mov={id:'mov_'+Date.now(),jornadaId:jornadaActiva.id,tipo:tipoMovActual,concepto,monto,fecha:new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}),hora:new Date().toLocaleTimeString('es-AR',{timeZone:TZ_AR,hour:'2-digit',minute:'2-digit',hour12:false}),timestamp:firebase.firestore.FieldValue.serverTimestamp(),usuario:usuarioActual?.nombre||'—'};try{await db.collection(COL_MOVIMIENTOS).doc(mov.id).set(mov);await recalcularTotalesJornada(jornadaActiva.id);cerrarModal('modal-movimiento');const label={ingreso:'💵 Ingreso',gasto:'💸 Gasto',compra:'🛒 Compra'};toast(`${label[tipoMovActual]}: ${concepto} $${monto.toLocaleString('es-AR')}`,'verde');llamarSheets('guardar_movimiento',{movimiento:mov,usuario:usuarioActual?.nombre});}catch(e){toast('Error guardando movimiento','rojo');}}
+function abrirMovimiento(){if(!jornadaActiva){toast('Abrí una jornada primero','naranja');return;}movEditando=null;movModoNuevo();document.getElementById('mov-concepto').value='';document.getElementById('mov-monto').value='';setTipoMov('ingreso',document.getElementById('tmov-ingreso'));abrirModal('modal-movimiento');}
+function setTipoMov(tipo,btn){tipoMovActual=tipo;['tmov-ingreso','tmov-gasto','tmov-compra','tmov-staff'].forEach(id=>{const b=document.getElementById(id);b.classList.remove('activo','efectivo','qr','posnet');});btn.classList.add('activo');if(tipo==='ingreso')btn.classList.add('efectivo');else if(tipo==='gasto'||tipo==='staff')btn.classList.add('posnet');else btn.classList.add('qr');}
+async function guardarMovimiento(){if(movEditando)return guardarEdicionMovimiento();const concepto=document.getElementById('mov-concepto').value.trim(),monto=parseFloat(document.getElementById('mov-monto').value);if(!concepto||!monto){toast('Completá concepto y monto','rojo');return;}if(!jornadaActiva){toast('Sin jornada activa','rojo');return;}const mov={id:'mov_'+Date.now(),jornadaId:jornadaActiva.id,tipo:tipoMovActual,concepto,monto,fecha:new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}),hora:new Date().toLocaleTimeString('es-AR',{timeZone:TZ_AR,hour:'2-digit',minute:'2-digit',hour12:false}),timestamp:firebase.firestore.FieldValue.serverTimestamp(),usuario:usuarioActual?.nombre||'—'};try{await db.collection(COL_MOVIMIENTOS).doc(mov.id).set(mov);await recalcularTotalesJornada(jornadaActiva.id);cerrarModal('modal-movimiento');const label={ingreso:'💵 Ingreso',gasto:'💸 Gasto',compra:'🛒 Compra'};toast(`${label[tipoMovActual]}: ${concepto} $${monto.toLocaleString('es-AR')}`,'verde');llamarSheets('guardar_movimiento',{movimiento:mov,usuario:usuarioActual?.nombre});}catch(e){toast('Error guardando movimiento','rojo');}}
 
 async function recalcularTotalesJornada(jornadaId){
   const snap=await db.collection(COL_MOVIMIENTOS).where('jornadaId','==',jornadaId).get();
@@ -1466,6 +1468,7 @@ async function verJornada(id){
 }
 
 function renderJornadaDetalle(j){
+  JORNADA_VISTA=j; MOVS_VISTA={};
   const main=document.getElementById('cont-main');
   const movs=j._movimientos||[];
   const ingresos=movs.filter(m=>m.tipo==='ingreso'),gastos=movs.filter(m=>m.tipo==='gasto'),compras=movs.filter(m=>m.tipo==='compra'),staff=movs.filter(m=>m.tipo==='staff');
@@ -1507,7 +1510,7 @@ function renderJornadaDetalle(j){
     </div>`;
 }
 
-function renderSeccionMovs(titulo,movs,color){const total=movs.reduce((s,m)=>s+(m.monto||0),0);if(!movs.length)return`<div class="cont-section"><div class="cont-section-header"><div class="cont-section-title">${titulo}</div><div class="cont-section-total" style="color:${color}">$0</div></div><div style="font-size:11px;color:#333;padding:6px">Sin registros</div></div>`;return`<div class="cont-section"><div class="cont-section-header"><div class="cont-section-title">${titulo}</div><div class="cont-section-total" style="color:${color}">$${total.toLocaleString('es-AR')}</div></div><table class="cont-table"><thead><tr><th>Concepto</th><th>Hora</th><th class="num">Monto</th></tr></thead><tbody>${movs.map(m=>`<tr><td>${m.concepto}${m._auto?'<span class="sub"> (auto)</span>':''}</td><td class="sub">${m.hora||'—'}</td><td class="num" style="color:${color}">$${(m.monto||0).toLocaleString('es-AR')}</td></tr>`).join('')}</tbody></table></div>`;}
+function renderSeccionMovs(titulo,movs,color){movs.forEach(m=>{if(m.id&&!m._auto)MOVS_VISTA[m.id]=m;});const total=movs.reduce((s,m)=>s+(m.monto||0),0);if(!movs.length)return`<div class="cont-section"><div class="cont-section-header"><div class="cont-section-title">${titulo}</div><div class="cont-section-total" style="color:${color}">$0</div></div><div style="font-size:11px;color:#333;padding:6px">Sin registros</div></div>`;return`<div class="cont-section"><div class="cont-section-header"><div class="cont-section-title">${titulo}</div><div class="cont-section-total" style="color:${color}">$${total.toLocaleString('es-AR')}</div></div><table class="cont-table"><thead><tr><th>Concepto</th><th>Hora</th><th class="num">Monto</th></tr></thead><tbody>${movs.map(m=>`<tr><td>${m.concepto}${m._auto?'<span class="sub"> (auto)</span>':''}</td><td class="sub">${m.hora||'—'}</td><td class="num" style="color:${color}">$${(m.monto||0).toLocaleString('es-AR')}${m.id&&!m._auto&&puedeEditarMovs()?` <button class="btn-tabla" title="Editar" onclick="abrirEditarMovimiento('${m.id}')" style="margin-left:4px">✏️</button>`:''}${m.editadoPor?` <span class="sub" title="Editado por ${m.editadoPor}">✎</span>`:''}</td></tr>`).join('')}</tbody></table></div>`;}
 
 async function reabrirJornada(id){if(!confirm('¿Reabrir esta jornada?'))return;await db.collection(COL_JORNADAS).doc(id).update({estado:'abierta',fechaCierre:null});const snap=await db.collection(COL_JORNADAS).doc(id).get();jornadaActiva={id:snap.id,...snap.data()};escucharJornadaActiva(id);escucharMovimientos(id);actualizarHeaderJornada();renderListaJornadas();toast('🔓 Jornada reabierta','naranja');}
 
@@ -2598,6 +2601,69 @@ async function agregarEquiposPegados() {
 async function borrarEquipo(id) {
   if (!confirm('¿Sacar este equipo de la lista? Las ventas ya hechas conservan el nombre.')) return;
   await db.collection(COL_EQUIPOS).doc(id).delete().catch(e => toast('Error: ' + e.message, 'rojo'));
+}
+
+// ============================================================
+// EDITAR / ELIMINAR MOVIMIENTOS DE UNA JORNADA
+// Jornada abierta: lo puede corregir cualquiera menos Cajera. Jornada cerrada: solo Morena.
+// Cada cambio queda anotado en el movimiento (quién, cuándo y qué valores tenía antes)
+// y se recalculan los totales de la jornada.
+// ============================================================
+var JORNADA_VISTA=null, MOVS_VISTA={}, movEditando=null;
+const TIPO_MOV_TXT={ingreso:'💵 Ingreso',gasto:'💸 Gasto',compra:'🛒 Compra',staff:'👥 Staff'};
+function puedeEditarMovs(){const n=usuarioActual?.nombre;if(!JORNADA_VISTA||!n||n==='Cajera')return false;return JORNADA_VISTA.estado==='abierta'||n==='Morena';}
+function movModoNuevo(){
+  document.getElementById('mov-titulo').textContent='➕ Movimiento';
+  document.getElementById('mov-sub').textContent='Se asocia a la jornada activa.';
+  document.getElementById('mov-btn-borrar').style.display='none';
+  document.getElementById('tmov-staff').style.display='none';
+  document.getElementById('mov-tipos').style.gridTemplateColumns='1fr 1fr 1fr';
+  document.getElementById('mov-historial').innerHTML='';
+}
+function abrirEditarMovimiento(id){
+  const m=MOVS_VISTA[id]; if(!m||!puedeEditarMovs())return;
+  movEditando={...m};
+  document.getElementById('mov-titulo').textContent='✏️ Editar movimiento';
+  document.getElementById('mov-sub').textContent=`${JORNADA_VISTA.fechaDisplay} · cargado ${m.hora||''} por ${m.usuario||'—'}`;
+  document.getElementById('mov-btn-borrar').style.display='';
+  document.getElementById('tmov-staff').style.display='';
+  document.getElementById('mov-tipos').style.gridTemplateColumns='1fr 1fr 1fr 1fr';
+  document.getElementById('mov-concepto').value=m.concepto||'';
+  document.getElementById('mov-monto').value=m.monto??'';
+  setTipoMov(m.tipo||'ingreso',document.getElementById('tmov-'+(m.tipo||'ingreso')));
+  const cs=m.cambios||[];
+  document.getElementById('mov-historial').innerHTML=cs.length?'Cambios anteriores:<br>'+cs.slice(-3).map(c=>`· ${c.cuando} — ${c.quien}: antes ${TIPO_MOV_TXT[c.antes.tipo]||c.antes.tipo} $${Number(c.antes.monto||0).toLocaleString('es-AR')} "${cEsc(c.antes.concepto)}"`).join('<br>'):'';
+  abrirModal('modal-movimiento');
+}
+async function guardarEdicionMovimiento(){
+  const m=movEditando, concepto=document.getElementById('mov-concepto').value.trim(), monto=parseFloat(document.getElementById('mov-monto').value);
+  if(!concepto||!monto){toast('Completá concepto y monto','rojo');return;}
+  if(concepto===m.concepto&&monto===m.monto&&tipoMovActual===m.tipo){cerrarModal('modal-movimiento');movEditando=null;return;}
+  const ahora=new Date().toLocaleString('es-AR',{timeZone:TZ_AR,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+  const cambio={cuando:ahora,quien:usuarioActual?.nombre||'—',antes:{tipo:m.tipo,concepto:m.concepto,monto:m.monto}};
+  try{
+    await db.collection(COL_MOVIMIENTOS).doc(m.id).update({tipo:tipoMovActual,concepto,monto,editadoPor:cambio.quien,editadoEn:new Date().toISOString(),cambios:[...(m.cambios||[]),cambio]});
+    await recalcularTotalesJornada(m.jornadaId);
+    cerrarModal('modal-movimiento');movEditando=null;
+    toast(`✅ Movimiento corregido: ${TIPO_MOV_TXT[tipoMovActual]} $${monto.toLocaleString('es-AR')}`,'verde');
+    await refrescarJornadaVista(m.jornadaId);
+  }catch(e){toast('Error guardando: '+e.message,'rojo');}
+}
+async function eliminarMovimiento(){
+  const m=movEditando; if(!m)return;
+  if(!confirm(`¿Eliminar "${m.concepto}" por $${Number(m.monto||0).toLocaleString('es-AR')}? Se recalculan los totales de la jornada.`))return;
+  try{
+    await db.collection(COL_MOVIMIENTOS).doc(m.id).delete();
+    await recalcularTotalesJornada(m.jornadaId);
+    cerrarModal('modal-movimiento');movEditando=null;toast('🗑 Movimiento eliminado','naranja');
+    await refrescarJornadaVista(m.jornadaId);
+  }catch(e){toast('Error eliminando: '+e.message,'rojo');}
+}
+// La jornada abierta se actualiza sola; una cerrada se vuelve a leer
+async function refrescarJornadaVista(id){
+  if(jornadaActiva?.id===id){const d=await db.collection(COL_JORNADAS).doc(id).get();if(d.exists){jornadaActiva={id,...d.data(),_movimientos:jornadaActiva._movimientos};actualizarHeaderJornada();renderJornadaDetalle(jornadaActiva);}}
+  else await verJornada(id);
+  renderListaJornadas();
 }
 </script>
 </body>
