@@ -115,6 +115,11 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
 .qty-num{font-size:12px;font-weight:700;color:#FFF;min-width:16px;text-align:center}
 .item-subtotal{font-size:11px;font-weight:700;color:var(--naranja);min-width:60px;text-align:right}
 .carrito-footer{border-top:1px solid #2A2A2A;padding:10px 12px;flex-shrink:0}
+.equipo-row{display:flex;gap:6px;margin-bottom:8px}
+.equipo-input{flex:1;padding:8px 10px;background:#222;border:1px solid #3a3a3a;border-radius:8px;color:#F0F0F0;font-size:14px;font-family:'Inter',sans-serif;outline:none}
+.equipo-input:focus{border-color:var(--naranja)}
+.equipo-input.ok{border-color:var(--verde)}
+.equipo-btn{padding:0 10px;background:none;border:1px solid #333;border-radius:8px;color:#888;cursor:pointer;font-size:14px}
 .total-row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
 .total-label{font-size:12px;color:#888}
 .total-monto{font-size:24px;font-weight:700;color:#FFF}
@@ -407,6 +412,11 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
           <div class="carrito-header"><h2>Pedido</h2><button class="btn-limpiar" onclick="limpiarCarrito()">Limpiar</button></div>
           <div class="carrito-items" id="carrito-items"><div class="carrito-vacio"><span style="font-size:26px">🛒</span>Tocá un producto</div></div>
           <div class="carrito-footer">
+            <div class="equipo-row">
+              <input type="text" id="equipo-input" class="equipo-input" list="equipos-lista" autocomplete="off" placeholder="⚽ Equipo (escribí o elegí)" oninput="equipoEscrito(this.value)">
+              <button class="equipo-btn" onclick="abrirEquipos()" title="Lista de equipos">⚙</button>
+              <datalist id="equipos-lista"></datalist>
+            </div>
             <div class="total-row"><span class="total-label">Total</span><div class="total-monto"><span>$</span><span id="total-monto">0</span></div></div>
             <div class="metodos-pago">
               <button class="btn-pago efectivo activo" onclick="seleccionarPago('efectivo')" id="btn-efectivo"><span class="pago-icono">💵</span>Efectivo</button>
@@ -737,6 +747,18 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
   </div>
 </div>
 
+<!-- MODAL EQUIPOS -->
+<div class="modal-overlay" id="modal-equipos">
+  <div class="modal">
+    <div class="resumen-header"><span class="modal-title">⚽ Equipos</span><button class="btn-cerrar" onclick="cerrarModal('modal-equipos')">✕</button></div>
+    <div class="modal-sub">Los equipos nuevos se agregan solos la primera vez que cobrás con ese nombre. Acá podés pegar una lista (uno por renglón) o borrar los que no van.</div>
+    <div class="form-group" style="margin-bottom:8px"><textarea class="form-input" id="eq-pegar" rows="5" placeholder="Los Puras&#10;Los Picantes&#10;El Trébol"></textarea></div>
+    <button class="btn-secondary" onclick="agregarEquiposPegados()" style="margin-bottom:12px">+ Agregar a la lista</button>
+    <input type="text" class="form-input" placeholder="🔍 Buscar" oninput="renderListaEquipos(this.value)" style="margin-bottom:6px">
+    <div id="eq-lista" style="max-height:240px;overflow-y:auto"></div>
+  </div>
+</div>
+
 <!-- MODAL COPIA DE SEGURIDAD -->
 <div class="modal-overlay" id="modal-backup">
   <div class="modal">
@@ -920,6 +942,7 @@ async function ingresar(numCaja) {
 
   if (APP.qr) actualizarQRConfig();
   renderProductos();
+  escucharEquipos();
   cargarJornadaActiva();
   renderListaJornadas();
   setSyncPill('synced','🔥 Online');
@@ -1161,6 +1184,7 @@ async function confirmarVenta() {
     fechaISO: hoyISO(),
     items: carrito.map(i=>({nombre:i.nombre,qty:i.qty,precio:i.precio,subtotal:i.precio*i.qty})),
     total, metodo: metodoPago,
+    equipo: equipoActual(),
     jornadaId: jornadaActiva?.id || null,
     caja: cajaActual || 1,
     usuario: usuarioActual?.nombre || '—',
@@ -1177,7 +1201,8 @@ async function confirmarVenta() {
     imprimirTicketDirecto(venta);
   }
 
-  carrito=[]; renderCarrito();
+  if (venta.equipo) registrarEquipo(venta.equipo);
+  carrito=[]; renderCarrito(); limpiarEquipo();
   const btn=document.getElementById('btn-cobrar'); btn.textContent='✓'; btn.style.background='#27AE60';
   setTimeout(()=>{btn.textContent='Cobrar';btn.style.background='';},1500);
 
@@ -1202,7 +1227,7 @@ function generarTextoTicket(v) {
   const fila=(n,p)=>{const mN=W-p.length-1;const nn=n.length>mN?n.substring(0,mN-1)+'.':n;return nn+' '.repeat(Math.max(1,W-nn.length-p.length))+p;};
   const mt={efectivo:'Efectivo',qr:'QR / MP',posnet:'Posnet'};
   return [sep,cn('LA REDO SOCIAL CLUB'),cn('Bar & Parrilla'),cn('Rafaela, Santa Fe'),sep,
-    `N:${String(v.id).padStart(5,'0')}  C${v.caja||1}  ${v.fecha}`,`Hora: ${v.hora}`,
+    `N:${String(v.id).padStart(5,'0')}  C${v.caja||1}  ${v.fecha}`,`Hora: ${v.hora}`,...(v.equipo?[`Equipo: ${v.equipo}`]:[]),
     sepL,...v.items.map(i=>fila(`${i.qty}x ${i.nombre}`,'$'+i.subtotal.toLocaleString('es-AR'))),
     sepL,fila('TOTAL','$'+v.total.toLocaleString('es-AR')),sep,`Pago: ${mt[v.metodo]}`,sep,
     cn('!Gracias por venir!'),cn('@laredosocialclub'),sep,''].join('\n');
@@ -1290,12 +1315,12 @@ async function eliminarProducto(id){
 function abrirResumen(){
   const hoy=ventasHoy(),tG=hoy.reduce((s,v)=>s+v.total,0),tE=hoy.filter(v=>v.metodo==='efectivo').reduce((s,v)=>s+v.total,0),tD=hoy.filter(v=>v.metodo!=='efectivo').reduce((s,v)=>s+v.total,0);
   document.getElementById('stat-total').textContent='$'+tG.toLocaleString('es-AR');document.getElementById('stat-efectivo').textContent='$'+tE.toLocaleString('es-AR');document.getElementById('stat-digital').textContent='$'+tD.toLocaleString('es-AR');document.getElementById('stat-count').textContent=hoy.length;
-  document.getElementById('lista-ventas').innerHTML=!hoy.length?'<div style="color:#444;font-size:12px;text-align:center;padding:14px">Sin ventas en esta caja</div>':hoy.slice().reverse().map(v=>`<div class="venta-row"><div class="venta-left"><div>#${v.id} — ${v.items.map(i=>i.nombre).join(', ').substring(0,30)}</div><div class="venta-hora">${v.hora}</div></div><div style="display:flex;align-items:center;gap:5px"><span class="badge ${metBC[v.metodo]}">${metL[v.metodo].split(' ')[0]}</span><span class="venta-monto">$${v.total.toLocaleString('es-AR')}</span><button class="btn-tabla btn-del-t" onclick="eliminarVenta(${v.id})">🗑</button></div></div>`).join('');
+  document.getElementById('lista-ventas').innerHTML=!hoy.length?'<div style="color:#444;font-size:12px;text-align:center;padding:14px">Sin ventas en esta caja</div>':hoy.slice().reverse().map(v=>`<div class="venta-row"><div class="venta-left"><div>#${v.id} — ${v.items.map(i=>i.nombre).join(', ').substring(0,30)}</div><div class="venta-hora">${v.hora}${v.equipo?' · ⚽ '+cEsc(v.equipo):''}</div></div><div style="display:flex;align-items:center;gap:5px"><span class="badge ${metBC[v.metodo]}">${metL[v.metodo].split(' ')[0]}</span><span class="venta-monto">$${v.total.toLocaleString('es-AR')}</span><button class="btn-tabla btn-del-t" onclick="eliminarVenta(${v.id})">🗑</button></div></div>`).join('');
   abrirModal('modal-resumen');
 }
 function eliminarVenta(id){if(!confirm('¿Eliminar?'))return;setVentasHoy(ventasHoy().filter(v=>v.id!==id));abrirResumen();}
 function borrarTodasVentas(){if(!ventasHoy().length){alert('No hay ventas.');return;}if(!confirm('¿Borrar TODAS de esta caja?'))return;setVentasHoy([]);abrirResumen();}
-function exportarCSV(){const h=ventasHoy();if(!h.length){alert('No hay ventas.');return;}let csv='ID;Fecha;Hora;Caja;Productos;Total;Metodo\n';h.forEach(v=>{const p=v.items.map(i=>`${i.nombre} x${i.qty} @$${i.precio}`).join(' | ');csv+=`${v.id};"${v.fecha}";"${v.hora}";Caja${v.caja||1};"${p}";${v.total};"${v.metodo}"\n`;});const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`LaRedo_Caja${cajaActual}_${new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}).replace(/\//g,'-')}.csv`;a.click();}
+function exportarCSV(){const h=ventasHoy();if(!h.length){alert('No hay ventas.');return;}let csv='ID;Fecha;Hora;Caja;Equipo;Productos;Total;Metodo\n';h.forEach(v=>{const p=v.items.map(i=>`${i.nombre} x${i.qty} @$${i.precio}`).join(' | ');csv+=`${v.id};"${v.fecha}";"${v.hora}";Caja${v.caja||1};"${v.equipo||''}";"${p}";${v.total};"${v.metodo}"\n`;});const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`LaRedo_Caja${cajaActual}_${new Date().toLocaleDateString('es-AR',{timeZone:TZ_AR}).replace(/\//g,'-')}.csv`;a.click();}
 window.addEventListener('beforeunload',e=>{if(ventasHoy().length>0){e.preventDefault();e.returnValue='Tenés ventas.';}});
 
 // ============================================================
@@ -2277,7 +2302,7 @@ async function descargarBackup() {
   const btn = document.getElementById('bk-btn'); btn.disabled = true; btn.textContent = '⏳ Armando el Excel...';
   try {
     await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-    const [jor, ven, mov, prod, sItems, sMovs, cost] = await Promise.all([COL_JORNADAS, COL_VENTAS, COL_MOVIMIENTOS, COL_PRODUCTOS, COL_STOCK_ITEMS, COL_STOCK_MOVS, COL_COSTEO].map(c => db.collection(c).get()));
+    const [jor, ven, mov, prod, sItems, sMovs, cost, equ] = await Promise.all([COL_JORNADAS, COL_VENTAS, COL_MOVIMIENTOS, COL_PRODUCTOS, COL_STOCK_ITEMS, COL_STOCK_MOVS, COL_COSTEO, COL_EQUIPOS].map(c => db.collection(c).get()));
     const enMes = iso => !mes || (iso || '').startsWith(mes);
     const ddmmAiso = t => { const p = String(t || '').split('/'); return p.length === 3 ? `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}` : ''; };
     const jornadas = jor.docs.filter(d => enMes(d.data().fecha));
@@ -2286,12 +2311,12 @@ async function descargarBackup() {
     const movs = mov.docs.filter(d => { const v = d.data(); return !mes || idsJor.has(v.jornadaId) || enMes(ddmmAiso(v.fecha)); });
     const stock = sMovs.docs.filter(d => enMes(d.data().fechaISO));
     const detalle = [];
-    ventas.forEach(d => { const v = d.data(); (v.items || []).forEach(i => detalle.push({ venta: d.id, fecha: v.fecha || '', hora: v.hora || '', caja: v.caja || '', jornadaId: v.jornadaId || '', producto: i.nombre, cantidad: i.qty, precio: i.precio, subtotal: i.subtotal, metodo: v.metodo || '' })); });
+    ventas.forEach(d => { const v = d.data(); (v.items || []).forEach(i => detalle.push({ venta: d.id, fecha: v.fecha || '', hora: v.hora || '', caja: v.caja || '', equipo: v.equipo || '', jornadaId: v.jornadaId || '', producto: i.nombre, cantidad: i.qty, precio: i.precio, subtotal: i.subtotal, metodo: v.metodo || '' })); });
     const wb = XLSX.utils.book_new();
     const hojas = [
       ['Resumen', [{ dato: 'Copia de seguridad La Redo', valor: '' }, { dato: 'Generada', valor: new Date().toLocaleString('es-AR', { timeZone: TZ_AR }) }, { dato: 'Por', valor: usuarioActual?.nombre || '—' }, { dato: 'Período', valor: mes || 'Todo' }, { dato: 'Jornadas', valor: jornadas.length }, { dato: 'Ventas', valor: ventas.length }, { dato: 'Movimientos', valor: movs.length }, { dato: 'Registros de stock', valor: stock.length }]],
       ['Jornadas', bkFilas(jornadas)], ['Ventas', bkFilas(ventas)], ['Ventas_detalle', detalle], ['Movimientos', bkFilas(movs)],
-      ['Stock_registros', bkFilas(stock)], ['Stock_items', bkFilas(sItems.docs)], ['Productos', bkFilas(prod.docs)], ['Costeo', bkFilas(cost.docs)],
+      ['Stock_registros', bkFilas(stock)], ['Stock_items', bkFilas(sItems.docs)], ['Productos', bkFilas(prod.docs)], ['Costeo', bkFilas(cost.docs)], ['Equipos', bkFilas(equ.docs)],
     ];
     hojas.forEach(([n, filas]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.length ? filas : [{ sin_datos: '' }]), n));
     XLSX.writeFile(wb, `LaRedo-backup-${mes || 'completo'}-${hoyISO()}.xlsx`);
@@ -2519,6 +2544,61 @@ function simCambio(soloCalcular) {
     <div style="font-size:10px;color:#555;margin-top:6px">Solo cuenta los productos con costo cargado. Rentabilidad sobre ventas: ${ventas ? cPct(res / ventas * 100) : '—'}.</div>`;
 }
 function simReset() { if (!confirm('¿Volver el simulador a los valores reales? Se borran los cambios simulados.')) return; localStorage.removeItem(SIM_KEY); renderCostos(); }
+
+// ============================================================
+// EQUIPOS — nombre del equipo en cada venta
+// Lista compartida en Firestore (laredo_equipos). Un nombre nuevo se agrega solo al cobrar.
+// ============================================================
+const COL_EQUIPOS = 'laredo_equipos';
+var EQUIPOS = [];
+function eqClave(n) { return String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80); }
+function eqLimpio(n) { return String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60); }
+function escucharEquipos() {
+  db.collection(COL_EQUIPOS).onSnapshot(s => {
+    EQUIPOS = s.docs.map(d => d.data()).filter(e => e.nombre).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    const dl = document.getElementById('equipos-lista');
+    if (dl) dl.innerHTML = EQUIPOS.map(e => `<option value="${cEsc(e.nombre)}">`).join('');
+    if (document.getElementById('modal-equipos')?.classList.contains('visible')) renderListaEquipos();
+  }, e => console.warn('equipos', e));
+}
+// Si lo escrito coincide con un equipo de la lista (sin importar mayúsculas ni tildes), se usa el nombre de la lista
+function equipoActual() {
+  const v = eqLimpio(document.getElementById('equipo-input')?.value);
+  if (!v) return '';
+  const e = EQUIPOS.find(x => eqClave(x.nombre) === eqClave(v));
+  return e ? e.nombre : v;
+}
+function equipoEscrito(v) {
+  const el = document.getElementById('equipo-input');
+  el.classList.toggle('ok', !!EQUIPOS.find(x => eqClave(x.nombre) === eqClave(v)));
+}
+function limpiarEquipo() { const el = document.getElementById('equipo-input'); if (el) { el.value = ''; el.classList.remove('ok'); } }
+async function registrarEquipo(nombre) {
+  const id = eqClave(nombre); if (!id || EQUIPOS.find(e => eqClave(e.nombre) === id)) return;
+  try { await db.collection(COL_EQUIPOS).doc(id).set({ nombre: eqLimpio(nombre), creado: new Date().toISOString(), usuario: usuarioActual?.nombre || '—' }); } catch (e) { console.warn('equipo', e); }
+}
+function abrirEquipos() { document.getElementById('eq-pegar').value = ''; renderListaEquipos(); abrirModal('modal-equipos'); }
+function renderListaEquipos(filtro) {
+  const f = eqClave(filtro || ''), esM = usuarioActual?.nombre === 'Morena';
+  const lista = EQUIPOS.filter(e => !f || eqClave(e.nombre).includes(f));
+  document.getElementById('eq-lista').innerHTML = lista.map(e => `<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 4px;border-bottom:1px solid #222">
+      <span style="color:#DDD;font-size:13px;cursor:pointer" onclick="document.getElementById('equipo-input').value='${cEsc(e.nombre).replace(/'/g, '&#39;')}';equipoEscrito(this.textContent);cerrarModal('modal-equipos')">${cEsc(e.nombre)}</span>
+      ${esM ? `<button class="btn-del-row" onclick="borrarEquipo('${eqClave(e.nombre)}')">🗑</button>` : ''}</div>`).join('') || '<div style="color:#555;font-size:12px;padding:8px">Sin equipos todavía.</div>';
+}
+async function agregarEquiposPegados() {
+  const vistos = new Set(), nombres = [];
+  document.getElementById('eq-pegar').value.split(/\r?\n/).map(eqLimpio).filter(Boolean).forEach(n => { const k = eqClave(n); if (k && !vistos.has(k)) { vistos.add(k); nombres.push(n); } });
+  const nuevos = nombres.filter(n => !EQUIPOS.find(e => eqClave(e.nombre) === eqClave(n)));
+  if (!nuevos.length) { toast('No hay equipos nuevos para agregar', 'naranja'); return; }
+  const batch = db.batch();
+  nuevos.forEach(n => batch.set(db.collection(COL_EQUIPOS).doc(eqClave(n)), { nombre: n, creado: new Date().toISOString(), usuario: usuarioActual?.nombre || '—' }));
+  try { await batch.commit(); document.getElementById('eq-pegar').value = ''; toast(`✅ ${nuevos.length} equipo(s) agregados`, 'verde'); }
+  catch (e) { toast('Error guardando: ' + e.message, 'rojo'); }
+}
+async function borrarEquipo(id) {
+  if (!confirm('¿Sacar este equipo de la lista? Las ventas ya hechas conservan el nombre.')) return;
+  await db.collection(COL_EQUIPOS).doc(id).delete().catch(e => toast('Error: ' + e.message, 'rojo'));
+}
 </script>
 </body>
 </html>
