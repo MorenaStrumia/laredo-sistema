@@ -1,0 +1,38 @@
+# Agente de testing: abre la app en un navegador de prueba con Firebase SIMULADO
+# (nunca toca la base real) y la recorre buscando errores. Corre en cada PR,
+# todos los lunes y a pedido. El informe queda en el resumen de la ejecución.
+name: Agente de testing
+on:
+  pull_request:
+  schedule:
+    - cron: "41 10 * * 1"   # lunes 7:41 (Argentina)
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: agente-testing-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Preparar el navegador de prueba
+        run: |
+          pip install --quiet playwright==1.49.1
+          python -m playwright install --with-deps chromium
+      - name: Recorrido general (módulos, ventanas y apertura de caja)
+        run: python tests/e2e/agente.py
+      - name: Guardar informe y capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agente-testing
+          path: |
+            tests/e2e/salida/
+          retention-days: 14
