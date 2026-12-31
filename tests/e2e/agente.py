@@ -116,6 +116,43 @@ def _(s):
     esperar(not s.dialogos or all("error" not in d.lower() for d in s.dialogos), "Aviso de error al abrir la caja: " + " | ".join(s.dialogos))
     s.pg.screenshot(path=str(SALIDA / "jornada_abierta.png"))
 
+@prueba("Contraseñas: Morena la crea al primer ingreso y después la pide")
+def _(s):
+    s.pg.evaluate("logout()"); s.pg.click(".user-btn.morena"); s.pg.wait_for_selector("#modal-clave.visible")
+    esperar("Creá tu contraseña" in s.pg.inner_text("#clave-titulo"), "En el primer ingreso no pide crear la contraseña.")
+    s.pg.fill("#clave-1", "redo2027"); s.pg.fill("#clave-2", "otra"); s.pg.click("#clave-ok"); s.pg.wait_for_timeout(300)
+    esperar("no coinciden" in s.pg.inner_text("#clave-error"), "Acepta dos contraseñas distintas.")
+    s.pg.fill("#clave-2", "redo2027"); s.pg.click("#clave-ok"); s.pg.wait_for_timeout(1200)
+    esperar(s.pg.is_visible("#caja-selector"), "Después de crear la contraseña no pasa a elegir la caja.")
+    guardado = json.dumps(s.pg.evaluate("window.__SIM.docs"), ensure_ascii=False)
+    esperar("redo2027" not in guardado and '"hash"' in guardado, "La contraseña quedó guardada sin cifrar.")
+    # segundo ingreso: la pide
+    s.pg.evaluate("document.getElementById('caja-selector').style.display='none'"); s.pg.click(".user-btn.morena"); s.pg.wait_for_selector("#modal-clave.visible")
+    esperar("Contraseña de Morena" in s.pg.inner_text("#clave-titulo"), "En el segundo ingreso no pide la contraseña.")
+    s.pg.fill("#clave-1", "mal"); s.pg.click("#clave-ok"); s.pg.wait_for_timeout(1000)
+    esperar("incorrecta" in s.pg.inner_text("#clave-error") and not s.pg.is_visible("#caja-selector"), "Con contraseña incorrecta deja entrar.")
+    s.pg.fill("#clave-1", "redo2027"); s.pg.click("#clave-ok"); s.pg.wait_for_timeout(1000)
+    esperar(s.pg.is_visible("#caja-selector"), "Con la contraseña correcta no deja entrar.")
+    s.pg.click(".caja-btn >> nth=0"); s.pg.wait_for_timeout(600)
+    esperar(s.pg.is_visible("#btn-claves"), "Morena no ve el botón de contraseñas.")
+    # blanquear a Mariano
+    s.pg.evaluate("window.confirm = () => true"); s.pg.click("#btn-claves"); s.pg.click("#btn-blanquear-mariano"); s.pg.wait_for_timeout(500)
+    claves = s.pg.evaluate("Object.entries(window.__SIM.docs).find(([k]) => k.endsWith('laredo_config/claves'))")
+    esperar(claves and "Mariano" in claves[1] and claves[1]["Mariano"] is None, f"No se blanqueó la contraseña de Mariano: {claves}")
+    s.pg.screenshot(path=str(SALIDA / "claves_morena.png"))
+
+@prueba("Cajera: sin contraseña, solo Ventas y la jornada abierta")
+def _(s):
+    s.pg.evaluate("logout()"); s.pg.click(".user-btn.cajera"); s.pg.wait_for_timeout(300)
+    esperar(not s.pg.is_visible("#modal-clave") and s.pg.is_visible("#caja-selector"), "A la Cajera le pide contraseña.")
+    s.pg.click(".caja-btn >> nth=0"); s.pg.wait_for_timeout(600)
+    vis = {t: s.pg.is_visible("#tab-" + t) for t in ("ventas", "contable", "historial", "stock", "costos")}
+    esperar(vis == {"ventas": True, "contable": True, "historial": False, "stock": False, "costos": False}, f"Pestañas que ve la Cajera: {vis}")
+    s.pg.click("#tab-contable"); s.pg.wait_for_timeout(400)
+    esperar(not s.pg.is_visible("#screen-contable .cont-sidebar"), "La Cajera ve la lista de jornadas (cerradas incluidas).")
+    esperar(not s.pg.is_visible("#btn-claves") and not s.pg.is_visible("#btn-mov"), "La Cajera ve botones de administración o de movimientos.")
+    s.pg.screenshot(path=str(SALIDA / "cajera_contable.png"))
+
 def main():
     srv, url = servir()
     with sync_playwright() as p:
