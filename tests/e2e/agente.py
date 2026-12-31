@@ -150,6 +150,10 @@ def _(s):
     esperar(vis == {"ventas": True, "contable": True, "historial": False, "stock": False, "costos": False}, f"Pestañas que ve la Cajera: {vis}")
     s.pg.click("#tab-contable"); s.pg.wait_for_timeout(400)
     esperar(not s.pg.is_visible("#screen-contable .cont-sidebar"), "La Cajera ve la lista de jornadas (cerradas incluidas).")
+    # el detalle ocupa todo el ancho (no queda en la columna angosta de la lista)
+    s.pg.evaluate("verJornada && (jornadaActiva = {id:'j1', estado:'abierta', fechaDisplay:'jue, 31 dic 2026', creadoPor:'Morena', _movimientos:[]}, renderJornadaDetalle(jornadaActiva))"); s.pg.wait_for_timeout(300)
+    ancho = s.pg.evaluate("document.getElementById('cont-main').getBoundingClientRect().width")
+    esperar(ancho > 1000, f"El detalle de la jornada de la Cajera queda angosto ({ancho:.0f} px).")
     esperar(not s.pg.is_visible("#btn-claves") and not s.pg.is_visible("#btn-mov"), "La Cajera ve botones de administración o de movimientos.")
     s.pg.screenshot(path=str(SALIDA / "cajera_contable.png"))
 
