@@ -361,7 +361,7 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
   <div class="users-grid">
     <button class="user-btn morena" onclick="seleccionarUsuario('Morena','👩‍💼')"><div class="user-icon">👩‍💼</div><div class="user-name">Morena</div><div class="user-role">Admin · Caja</div></button>
     <button class="user-btn mariano" onclick="seleccionarUsuario('Mariano','🧑‍💼')"><div class="user-icon">🧑‍💼</div><div class="user-name">Mariano</div><div class="user-role">Gastos · Contable</div></button>
-    <button class="user-btn cajera" onclick="seleccionarUsuario('Cajera','🧾')"><div class="user-icon">🧾</div><div class="user-name">Cajera</div><div class="user-role">Solo ventas</div></button>
+    <button class="user-btn cajera" onclick="seleccionarUsuario('Cajera','🧾')"><div class="user-icon">🧾</div><div class="user-name">Cajera</div><div class="user-role">Ventas · jornada abierta</div></button>
   </div>
   <!-- SELECTOR DE CAJA -->
   <div id="caja-selector" style="display:none;flex-direction:column;align-items:center;margin-top:16px">
@@ -381,6 +381,7 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
       <span id="jornada-header-badge" style="font-size:10px;color:#555">Sin jornada</span>
       <button class="btn-header verde" onclick="abrirMovimiento()" id="btn-mov">➕ Mov.</button>
       <button class="btn-header" onclick="abrirGestion()" id="btn-gestion">⚙ Productos</button>
+      <button class="btn-header" onclick="abrirModal('modal-claves-admin')" id="btn-claves" style="display:none">🔑 Claves</button>
       <button class="btn-header" onclick="abrirBackup()" id="btn-backup" style="display:none" title="Copia de seguridad en Excel">💾 Backup</button>
       <div id="sync-pill" class="sync-pill syncing">⏳</div>
     </div>
@@ -521,6 +522,28 @@ header{background:#111;border-bottom:2px solid var(--naranja);padding:6px 12px;d
 </div>
 
 <!-- MODAL GESTIÓN PRODUCTOS -->
+<div class="modal-overlay" id="modal-clave">
+  <div class="gestion-modal" style="max-width:360px">
+    <div class="resumen-header"><span class="resumen-titulo" id="clave-titulo">🔒 Contraseña</span><button class="btn-cerrar" onclick="cancelarClave()">✕</button></div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:10px">
+      <div id="clave-texto" style="font-size:12px;color:#AAA"></div>
+      <input type="password" id="clave-1" class="url-input" autocomplete="current-password" placeholder="Contraseña" onkeydown="if(event.key==='Enter')confirmarClave()">
+      <input type="password" id="clave-2" class="url-input" autocomplete="new-password" placeholder="Repetí la contraseña" style="display:none" onkeydown="if(event.key==='Enter')confirmarClave()">
+      <div id="clave-error" style="color:var(--rojo);font-size:12px;min-height:14px"></div>
+      <button class="btn-confirmar" id="clave-ok" onclick="confirmarClave()">Entrar</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-claves-admin">
+  <div class="gestion-modal" style="max-width:380px">
+    <div class="resumen-header"><span class="resumen-titulo">🔑 Contraseñas</span><button class="btn-cerrar" onclick="cerrarModal('modal-claves-admin')">✕</button></div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:10px;font-size:12px;color:#AAA">
+      <div>Cada uno crea su contraseña la primera vez que entra. Si Mariano se la olvida, blanqueala acá y la vuelve a crear al entrar.</div>
+      <button class="btn-secondary" id="btn-blanquear-mariano" onclick="blanquearClave('Mariano')">Blanquear la contraseña de Mariano</button>
+      <button class="btn-secondary" onclick="cambiarMiClave()">Cambiar mi contraseña</button>
+    </div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-gestion">
   <div class="gestion-modal">
     <div class="resumen-header"><span class="resumen-titulo">⚙ Productos</span><button class="btn-cerrar" onclick="cerrarModal('modal-gestion')">✕</button></div>
@@ -916,7 +939,67 @@ async function sincronizarProductos() {
 // ============================================================
 // LOGIN Y SELECTOR DE CAJA
 // ============================================================
-function seleccionarUsuario(nombre, icono) {
+// Contraseñas: Morena y Mariano la crean al primer ingreso; Cajera entra sin contraseña.
+// Se guarda solo un resumen cifrado (PBKDF2 con sal) en laredo_config/claves: nunca la contraseña.
+// Es un candado de la app: evita que alguien entre como Morena o Mariano desde la tablet.
+const COL_CONFIG = 'laredo_config', CON_CLAVE = ['Morena', 'Mariano'], CLAVE_MIN = 4;
+let claveEstado = null;   // {nombre, icono, modo: 'crear' | 'pedir' | 'cambiar', registro}
+function aHex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function resumirClave(clave, sal) {
+  if (!(window.crypto && crypto.subtle)) throw new Error('Este navegador no permite verificar contraseñas: abrí la app con https.');
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveBits']);
+  return aHex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(sal), iterations: 120000 }, k, 256));
+}
+async function leerClaves() { const d = await db.collection(COL_CONFIG).doc('claves').get(); return (d.exists && d.data()) || {}; }
+function abrirClave(modo, nombre, icono, registro) {
+  claveEstado = { modo, nombre, icono, registro };
+  const nuevo = modo !== 'pedir';
+  document.getElementById('clave-titulo').textContent = nuevo ? '🔒 Creá tu contraseña' : '🔒 Contraseña de ' + nombre;
+  document.getElementById('clave-texto').textContent = modo === 'crear' ? 'Es tu primer ingreso, ' + nombre + '. Elegí una contraseña (mínimo ' + CLAVE_MIN + ' caracteres): la vas a usar cada vez que entres.'
+    : modo === 'cambiar' ? 'Elegí tu nueva contraseña (mínimo ' + CLAVE_MIN + ' caracteres).' : 'Ingresá tu contraseña para entrar como ' + nombre + '.';
+  ['clave-1', 'clave-2'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('clave-2').style.display = nuevo ? '' : 'none';
+  document.getElementById('clave-1').autocomplete = nuevo ? 'new-password' : 'current-password';
+  document.getElementById('clave-ok').textContent = nuevo ? 'Guardar contraseña' : 'Entrar';
+  document.getElementById('clave-error').textContent = '';
+  abrirModal('modal-clave'); setTimeout(() => document.getElementById('clave-1').focus(), 50);
+}
+function cancelarClave() { claveEstado = null; cerrarModal('modal-clave'); }
+async function confirmarClave() {
+  const e = claveEstado; if (!e) return;
+  const c1 = document.getElementById('clave-1').value, c2 = document.getElementById('clave-2').value, err = document.getElementById('clave-error');
+  const btn = document.getElementById('clave-ok'); btn.disabled = true;
+  try {
+    if (e.modo === 'pedir') {
+      if ((await resumirClave(c1, e.registro.sal)) !== e.registro.hash) { err.textContent = 'Contraseña incorrecta.'; document.getElementById('clave-1').select(); return; }
+    } else {
+      if (c1.length < CLAVE_MIN) { err.textContent = 'Tiene que tener al menos ' + CLAVE_MIN + ' caracteres.'; return; }
+      if (c1 !== c2) { err.textContent = 'Las dos contraseñas no coinciden.'; return; }
+      const sal = aHex(crypto.getRandomValues(new Uint8Array(16)));
+      await db.collection(COL_CONFIG).doc('claves').set({ [e.nombre]: { sal, hash: await resumirClave(c1, sal), creada: new Date().toISOString() } }, { merge: true });
+      toast('🔒 Contraseña guardada', 'verde');
+    }
+    cerrarModal('modal-clave'); claveEstado = null;
+    if (e.modo !== 'cambiar') elegirCaja(e.nombre, e.icono);
+  } catch (x) { console.warn(x); err.textContent = /https/.test(x.message || '') ? x.message : 'No se pudo verificar la contraseña. Revisá la conexión y probá de nuevo.'; }
+  finally { btn.disabled = false; }
+}
+async function blanquearClave(nombre) {
+  if (usuarioActual?.nombre !== 'Morena') return;
+  if (!confirm('¿Blanquear la contraseña de ' + nombre + '? La va a crear de nuevo la próxima vez que entre.')) return;
+  try { await db.collection(COL_CONFIG).doc('claves').set({ [nombre]: null }, { merge: true }); toast('🔓 Contraseña de ' + nombre + ' blanqueada', 'verde'); }
+  catch (x) { toast('❌ No se pudo blanquear: ' + (x.message || x), 'rojo'); }
+}
+function cambiarMiClave() { const n = usuarioActual?.nombre; if (!CON_CLAVE.includes(n)) return; cerrarModal('modal-claves-admin'); abrirClave('cambiar', n, usuarioActual.icono); }
+
+async function seleccionarUsuario(nombre, icono) {
+  if (!CON_CLAVE.includes(nombre)) return elegirCaja(nombre, icono);
+  let reg;
+  try { reg = (await leerClaves())[nombre]; } catch (x) { console.warn(x); toast('❌ Sin conexión: no se puede verificar la contraseña', 'rojo'); return; }
+  abrirClave(reg && reg.hash ? 'pedir' : 'crear', nombre, icono, reg);
+}
+
+function elegirCaja(nombre, icono) {
   usuarioActual = {nombre, icono};
   // Mostrar selector de caja (cajeras también eligen)
   document.getElementById('caja-selector').style.display = 'flex';
@@ -935,8 +1018,11 @@ async function ingresar(numCaja) {
 
   const esCajera = nombre === 'Cajera';
   const esMorena = nombre === 'Morena';
-  document.getElementById('tab-contable').style.display = esCajera ? 'none' : '';
+  // Cajera: Ventas y, en Contable, solo la jornada abierta (sin lista de jornadas, sin historial, stock ni costos)
   document.getElementById('tab-historial').style.display = esCajera ? 'none' : '';
+  document.getElementById('tab-stock').style.display = esCajera ? 'none' : '';
+  document.querySelector('#screen-contable .cont-sidebar').style.display = esCajera ? 'none' : '';
+  document.getElementById('btn-claves').style.display = esMorena ? '' : 'none';
   document.getElementById('btn-mov').style.display = esCajera ? 'none' : '';
   document.getElementById('btn-gestion').style.display = esMorena ? '' : 'none';
   document.getElementById('btn-backup').style.display = esMorena ? '' : 'none';
@@ -973,6 +1059,7 @@ function cambiarModulo(mod) {
     const t = document.getElementById('tab-'+m); if(t) t.classList.toggle('active', m===mod);
   });
   if (mod === 'historial') renderHistorial();
+  if (mod === 'contable' && usuarioActual?.nombre === 'Cajera') { if (jornadaActiva) verJornada(jornadaActiva.id); else document.getElementById('cont-main').innerHTML = '<div class="cont-vacio"><div style="font-size:36px">📒</div><div style="color:#444;font-size:13px">No hay una jornada abierta.</div></div>'; return; }
   if (mod === 'contable') { renderListaJornadas(); if (jornadaActiva) verJornada(jornadaActiva.id); } // por defecto se ve la jornada abierta
   if (mod === 'stock') renderStockModule();
   if (mod === 'costos') renderCostos();
